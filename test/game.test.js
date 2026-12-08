@@ -186,3 +186,19 @@ test('a wrong name typed in the naming step counts as an error', () => {
   g.run("stream = { naming: true, words: ['red'], notation: ['R'], i: 0, slips: {}, plan: { name: 'sune' } }; buffer = 'su'; streamSpace()");
   assert.equal(g.api.check().errors, 1);
 });
+
+test('changing the view mid-line drops the half-typed word', () => {
+  const g = game();
+  g.run("stream = { plan: { name: 'tperm' } }; buffer = 'ru'; applyView()");
+  assert.equal(g.run('buffer'), '', 'letters typed for the old line were left on the new one');
+});
+
+test('Enter on the results screen starts a new game wherever focus is', () => {
+  const g = game();
+  g.run("mode = 'zen'; newGame(); t0 = performance.now()");
+  g.run("pickMode('zen')");
+  assert.equal(g.run('over'), true);
+  g.node('body').focus();
+  g.key('Enter');
+  assert.equal(g.run('over'), false, 'Enter only focused the input');
+});

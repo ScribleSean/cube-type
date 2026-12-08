@@ -102,7 +102,7 @@ function applyView() {
   const left = sides.reduce((a, b) => (Math.cos(a.angle) <= Math.cos(b.angle) ? a : b));
   frame = Cube.frameFor(left.face);
   board.layout(dirs, (f) => Cube.toWorld(f, frame));
-  if (stream) { stream = null; maybeStartStream(); refresh(false); }
+  if (stream) { stream = null; buffer = ''; maybeStartStream(); refresh(false); }
 }
 
 function setPosition(worldMoves, slide) {
@@ -461,7 +461,7 @@ document.addEventListener('keydown', (e) => {
   if (route === 'native') return;
   if (route === 'toNav') { e.preventDefault(); return $('nav button').focus(); }
   if (route === 'newGame') { e.preventDefault(); return newGame(); }
-  if (e.key === 'Enter' && document.activeElement === input) { e.preventDefault(); return over ? newGame() : submit(); }
+  if (e.key === 'Enter' && (over || document.activeElement === input)) { e.preventDefault(); return over ? newGame() : submit(); }
   const rot = (e.shiftKey ? SHIFT_ARROW_ROTATIONS : ARROW_ROTATIONS)[e.key];
   if (rot) { e.preventDefault(); return rotate(rot); }
   if (e.key === 'Backspace') {
