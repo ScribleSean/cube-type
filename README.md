@@ -5,7 +5,7 @@ A browser game where you solve a Rubik's cube by typing words. Each word turns o
 <p align="center"><img src="docs/images/demo.gif" width="860" alt="A sprint near the end of a solve: words typed on the board turn layers, then the OLL line is typed word by word until the cube is solved"></p>
 <p align="center"><sub>A scripted demo solve from a set position, typed at a normal pace.</sub></p>
 
-**Play:** https://scriblesean.github.io/cube-type/
+**Play:** https://cube-type.arackal.org/
 
 Every move has a word, and the first letter is the face: `rush` turns R, `recoil` turns R'. Press Enter after a word to turn it again. After F2L, the game picks your OLL and PLL and shows them as a line of words, which you type like a typing test. Swipe the cube or use the arrow keys to rotate it.
 
