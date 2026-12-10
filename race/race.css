@@ -181,7 +181,7 @@ body:not([data-view="over"]) [data-v="over"] { display: none; }
 
 /* Over */
 .winner { font-size: clamp(2rem, 10vw, 2.75rem); line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; text-wrap: balance; margin-bottom: 0.25rem; }
-.tablecard { padding: 0.5rem 1rem; }
+.tablecard { padding: 0.5rem 1rem; overflow-x: auto; }
 .rounds { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .rounds th { font-size: 0.8125rem; font-weight: 500; color: var(--muted); text-align: left; padding: 0.5rem 0.4rem; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 7rem; }
 .rounds td { padding: 0.65rem 0.4rem; border-bottom: 1px solid var(--line); color: var(--muted); white-space: nowrap; }

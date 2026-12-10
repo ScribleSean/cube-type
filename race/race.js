@@ -227,15 +227,23 @@
     if (isHost) hostApply(R.solve(m, me, r, res.ms, res.pen));
     else { pending = msg; store.set("sbr:pending:" + code, msg); send(msg); render(); }
   }
-  // and where a browser clicks anyway, the result's buttons ignore taps in their first moment on screen
-  let resultAt = 0;
+  // and where a browser clicks anyway, the result's and summary's buttons ignore taps in their first moment on screen
+  let resultAt = 0, overAt = 0;
   const settled = () => Date.now() - resultAt > 500;
+  const overSettled = () => Date.now() - overAt > 500;
+  function parseJoinCode(raw) {
+    const s = String(raw || "").trim();
+    const part = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
+    const c = normCode(part);
+    return c.length >= 4 ? c : "";
+  }
   $("next").onclick = () => { if (!settled()) return; if (m) act({ t: "ready", round: m.round }, (x) => R.ready(x, me, x.round)); };
-  $("rematch").onclick = () => { if (m) act({ t: "rematch", game: m.game }, (x) => R.rematch(x, me)); };
-  $("quit-lobby").onclick = $("quit-race").onclick = $("leave").onclick = (e) => { if (e.target.id === "quit-race" && !settled()) return; if (isHost) { store.del(hostKey(code)); store.del(seatKey(code)); } stop(); code = ""; m = null; history.replaceState(null, "", location.pathname); status(""); render(); };
+  $("rematch").onclick = () => { if (!overSettled()) return; if (m) act({ t: "rematch", game: m.game }, (x) => R.rematch(x, me)); };
+  $("quit-lobby").onclick = $("quit-race").onclick = $("leave").onclick = (e) => { if (e.target.id === "quit-race" && !settled()) return; if (e.target.id === "leave" && !overSettled()) return; if (isHost) { store.del(hostKey(code)); store.del(seatKey(code)); } stop(); code = ""; m = null; history.replaceState(null, "", location.pathname); status(""); render(); };
   $("host").onclick = () => { saveName(); const c = L.newRoom(); store.del(seatKey(c)); start(c, true); };
-  $("join").onclick = () => { const c = normCode($("code").value); if (!c) { $("code").focus(); return; } saveName(); start(c, !!store.get(hostKey(c), null)); };
+  $("join").onclick = () => { const c = parseJoinCode($("code").value); if (!c) { $("code").focus(); return; } saveName(); start(c, !!store.get(hostKey(c), null)); };
   $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("join").click(); });
+  $("name").addEventListener("keydown", (e) => { if (e.key === "Enter" && parseJoinCode($("code").value)) $("join").click(); });
   function saveName() { store.set("sb:name", myName()); }
   $("name").value = String(store.get("sb:name", "") || "").slice(0, 20);
   const inviteUrl = () => location.origin + location.pathname + "#" + code;
@@ -258,7 +266,9 @@
   }
   let shown = { r: 0, g: 0 };
   function render() {
+    const prevView = document.body.dataset.view;
     const v = view();
+    if (v === "over" && prevView !== "over") overAt = Date.now();
     document.body.dataset.view = v;
     if (v === "start") { if (code && !isHost) $("code").value = code; return; }
     if (v === "lobby") { $("room-code").textContent = code; $("invite-url").value = inviteUrl(); return; }

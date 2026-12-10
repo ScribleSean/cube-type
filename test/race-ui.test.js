@@ -7,6 +7,35 @@ const LOGIC_SRC = readFileSync(new URL('../race/logic.js', import.meta.url), 'ut
 const CORE_SRC = readFileSync(new URL('../race/race-core.js', import.meta.url), 'utf8');
 const RACE_SRC = readFileSync(new URL('../race/race.js', import.meta.url), 'utf8');
 const RACE_HTML = readFileSync(new URL('../race/index.html', import.meta.url), 'utf8');
+const RACE_CSS = readFileSync(new URL('../race/race.css', import.meta.url), 'utf8');
+
+// Extract real ancestor relationships (id + data-v) from race/index.html so stub click()
+// cannot click buttons trapped inside a hidden ancestor or an inactive view.
+function parseHtmlAncestors(html) {
+  const voidTags = new Set(['meta', 'link', 'input', 'br', 'hr', 'img']);
+  const stack = [];
+  const ancestors = new Map(); // id -> array of { id, view } from nearest parent outward
+  const tagRe = /<(\/?)([a-z0-9-]+)([^>]*)>/gi;
+  let m;
+  while ((m = tagRe.exec(html))) {
+    const [, closing, rawTag, attrs] = m;
+    const tag = rawTag.toLowerCase();
+    if (closing) {
+      while (stack.length && stack.pop().tag !== tag) {}
+      continue;
+    }
+    const id = attrs.match(/\bid="([^"]+)"/)?.[1] || '';
+    const view = attrs.match(/\bdata-v="([^"]+)"/)?.[1] || '';
+    if (id) {
+      ancestors.set(id, stack.slice().reverse().filter((x) => x.id || x.view));
+    }
+    if (!voidTags.has(tag) && !attrs.trim().endsWith('/')) {
+      stack.push({ tag, id, view });
+    }
+  }
+  return ancestors;
+}
+const HTML_ANCESTORS = parseHtmlAncestors(RACE_HTML);
 
 const ELEMENT_IDS = [
   'conn', 'name', 'host', 'code', 'join',
@@ -225,6 +254,16 @@ function createElement(id = '', tag = 'div', doc) {
       return event;
     },
     click() {
+      if (el.hidden) throw new Error(`Cannot click hidden element #${el.id}`);
+      for (const anc of HTML_ANCESTORS.get(el.id) || []) {
+        if (anc.id && doc.getElementById(anc.id)?.hidden) {
+          throw new Error(`Cannot click #${el.id}: hidden inside #${anc.id}`);
+        }
+        if (anc.view && doc.body.dataset.view !== anc.view) {
+          throw new Error(`Cannot click #${el.id}: view "${anc.view}" is inactive (active: "${doc.body.dataset.view}")`);
+        }
+      }
+      if (el.disabled) return;
       const event = { target: el, detail: 1, preventDefault() {} };
       if (typeof el.onclick === 'function') el.onclick(event);
       for (const fn of listeners.get('click') || []) fn(event);
@@ -578,7 +617,12 @@ test('host + guest full handshake, third player rejected as full, +2 marking, ma
   const guestR1Cells = guest.$('rounds').children[0].children.map((td) => td.textContent);
   assert.deepEqual(guestR1Cells, ['1', '10.50', '11.00+', 'You']);
 
-  // Rematch: Host requests first, Guest accepts -> fresh game 2, round 1, new scramble
+  // Rematch: ignored in the first 500ms after match over (prevents accidental stop-tap clicks), works after.
+  host.$('rematch').click();
+  await flush();
+  assert.equal(host.$('rematch').disabled, false, 'rematch ignored during settle window');
+  clock.advance(600);
+
   host.$('rematch').click();
   await flush();
   assert.equal(host.$('rematch').disabled, true);
@@ -726,4 +770,36 @@ test('TURN relay fetches default worker URL, caches TURN servers into ICE.iceSer
   assert.equal(failCalls, 1);
   assert.equal(c4.createdPeers.length, 1);
   assert.deepEqual(c4.createdPeers[0].iceSnapshot, [{ urls: 'stun:stun.l.google.com:19302' }]);
+});
+
+test('race HTML/CSS avoid iOS standalone storage split, support 8-char codes, and scroll wide summary tables', () => {
+  assert.doesNotMatch(RACE_HTML, /apple-mobile-web-app-capable/);
+  assert.match(RACE_HTML, /id="code"[^>]*maxlength="8"/);
+  assert.match(RACE_CSS, /\.tablecard\s*\{[^}]*overflow-x:\s*auto/);
+});
+
+test('join enforces 4-8 char codes, accepts pasted invite URLs, and Enter in #name joins a pre-filled invite', async () => {
+  const bus = new PeerBus();
+  const c1 = createClient({ bus });
+  c1.$('name').value = 'Sam';
+  c1.$('code').value = 'ABC';
+  c1.$('join').click();
+  await flush();
+  assert.equal(c1.ctx.raceState().code, '', '3-char code must not join');
+  assert.equal(c1.doc.activeElement, c1.$('code'));
+
+  // Pasting a full invite URL joins the room code after #
+  c1.$('code').value = 'https://cube.arackal.org/race/#K7M2P9Q8';
+  c1.$('join').click();
+  await flush();
+  assert.equal(c1.ctx.raceState().code, 'K7M2P9Q8');
+
+  // First-time invite link: Enter in #name submits join when #code is pre-filled
+  const c2 = createClient({ bus, hash: '#ABCD5' });
+  assert.equal(c2.$('code').value, 'ABCD5');
+  assert.equal(c2.doc.activeElement, c2.$('name'));
+  c2.$('name').value = 'Jo';
+  c2.$('name').dispatchEvent('keydown', { key: 'Enter' });
+  await flush();
+  assert.equal(c2.ctx.raceState().code, 'ABCD5');
 });
