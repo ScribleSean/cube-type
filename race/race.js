@@ -44,10 +44,25 @@
     prepareRelay();
     return [STUN, ...(relay && Date.now() - relay.at < relay.ttl * 1000 ? relay.servers : [])];
   } });
+  const mem = new Map(), DELETED = Symbol();
   const store = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
-    del(k) { try { localStorage.removeItem(k); } catch {} },
+    get(k, d) {
+      if (mem.has(k)) {
+        const v = mem.get(k);
+        if (v === DELETED) return d;
+        try { return JSON.parse(v); } catch { return d; }
+      }
+      try { const v = localStorage.getItem(k); return v !== null ? JSON.parse(v) : d; } catch { return d; }
+    },
+    set(k, v) {
+      const s = JSON.stringify(v);
+      mem.set(k, s);
+      try { localStorage.setItem(k, s); } catch {}
+    },
+    del(k) {
+      mem.set(k, DELETED);
+      try { localStorage.removeItem(k); } catch {}
+    },
   };
   const hostKey = (c) => "sbr:host:" + c;
   // A race-only id and a secret that only ever goes to the host, which

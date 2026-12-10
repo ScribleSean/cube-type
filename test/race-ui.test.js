@@ -47,12 +47,12 @@ const ELEMENT_IDS = [
   'winner', 'rounds-me', 'rounds-op', 'rounds', 'rematch', 'leave',
 ];
 
-function createStorage(initial = {}) {
+function createStorage(initial = {}, { blocked = false } = {}) {
   const map = new Map(Object.entries(initial));
   return {
     getItem(k) { return map.has(k) ? map.get(k) : null; },
-    setItem(k, v) { map.set(String(k), String(v)); },
-    removeItem(k) { map.delete(String(k)); },
+    setItem(k, v) { if (blocked) throw new Error('QuotaExceededError'); map.set(String(k), String(v)); },
+    removeItem(k) { if (blocked) throw new Error('QuotaExceededError'); map.delete(String(k)); },
     clear() { map.clear(); },
     _map: map,
   };
@@ -282,11 +282,12 @@ function createClient({
   clock = createFakeClock(),
   hash = '',
   local = {},
+  blockLocalStorage = false,
   session = { 'sbr-ice': '' },
   fetchImpl = async () => { throw new Error('unexpected fetch'); },
   rngSeed = 1,
 } = {}) {
-  const localStorage = createStorage(local);
+  const localStorage = createStorage(local, { blocked: blockLocalStorage });
   const sessionStorage = createStorage(session);
   const createdPeers = [];
   const docListeners = new Map();
@@ -929,4 +930,154 @@ test('replacing an active connection does not trigger a spurious dropped() statu
   void host.createdPeers[0].opts.config.iceServers;
   await flush();
   assert.equal(relayFetches, 2, 'Infinity ttl should fall back to default 7200s TTL');
+});
+
+test('blocked localStorage preserves guest reconnect secret, replays pending solves, and enforces host seat auth', async () => {
+  const bus = new PeerBus();
+  const clock = createFakeClock();
+
+  const host = createClient({ bus, clock, blockLocalStorage: true, rngSeed: 71 });
+  host.$('name').value = 'Host';
+  host.$('host').click();
+  await flush();
+  const code = host.ctx.raceState().code;
+
+  const guest = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: { 'sb:name': JSON.stringify('Guest') },
+    blockLocalStorage: true,
+    rngSeed: 72,
+  });
+  await flush();
+  assert.equal(host.doc.body.dataset.view, 'race');
+  assert.equal(guest.doc.body.dataset.view, 'race');
+
+  // Drop the guest's connection, finish a solve offline (queued as pending), then auto-reconnect
+  const firstConn = [...guest.createdPeers[0]._conns][0];
+  firstConn.close();
+  await flush();
+  assert.equal(guest.ctx.raceState().linked, false);
+
+  guest.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 1 });
+  clock.advance(350);
+  guest.ctx.dispatch('pointerup', { pointerId: 1 });
+  clock.advance(1234);
+  guest.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 1 });
+  guest.ctx.dispatch('pointerup', { pointerId: 1 });
+  await flush();
+
+  // Advance past reconnect timer (1500ms) so guest redials with its cached secret
+  clock.advance(2000);
+  await flush();
+  assert.equal(guest.ctx.raceState().linked, true, 'guest with blocked storage must reconnect with same secret');
+  assert.equal(guest.doc.body.dataset.view, 'race');
+  assert.notEqual(guest.$('conn').textContent, 'This race already has two players.');
+  assert.equal(host.$('op-state').textContent, 'Done', 'pending solve must replay after reconnect');
+
+  // Now have an intruder connect using the guest's exact uid but a different 24-char key
+  const intruderPeer = new (bus.createPeerClass())('cube-race-intruder-1', {});
+  await flush();
+  const hostMatch = host.ctx.raceState();
+  assert.equal(hostMatch.linked, true);
+  // Spy on host's state broadcast to read guest's uid (realistic: a passive observer or leaked uid)
+  const guestUid = JSON.parse(guest.localStorage.getItem('sbr:id')) || (() => {
+    // When localStorage is blocked, guest generated me in memory; extract it from a live state message sent by host
+    let uid = null;
+    const activeGuestConn = [...guest.createdPeers[0]._conns].find((c) => c.open);
+    activeGuestConn.on('data', (d) => { if (d && d.t === 'state') uid = d.m.players[1]; });
+    guest.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 9 });
+    // Trigger a state broadcast via host live change
+    host.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 9 });
+    host.ctx.dispatch('pointerup', { pointerId: 9 });
+    return uid;
+  })();
+  await flush();
+  assert.ok(guestUid, 'captured guest uid');
+
+  const intruderConn = intruderPeer.connect(`cube-race-${code}`);
+  const intruderMsgs = [];
+  intruderConn.on('data', (d) => intruderMsgs.push(d));
+  await flush();
+  intruderConn.send({ t: 'hello', uid: guestUid, key: 'zzzzzzzzzzzzzzzzzzzzzzzz', name: 'Intruder' });
+  await flush();
+  assert.deepEqual(intruderMsgs, [{ t: 'full' }], 'host with blocked storage must still reject wrong seat key');
+
+  // Also verify: working host + blocked-storage guest -> guest reconnects with the same secret instead of getting locked out
+  const bus2 = new PeerBus();
+  const clock2 = createFakeClock();
+  const host2 = createClient({ bus: bus2, clock: clock2, rngSeed: 73 });
+  host2.$('name').value = 'Host2';
+  host2.$('host').click();
+  await flush();
+  const code2 = host2.ctx.raceState().code;
+  const guest2 = createClient({
+    bus: bus2,
+    clock: clock2,
+    hash: `#${code2}`,
+    local: { 'sb:name': JSON.stringify('Guest2') },
+    blockLocalStorage: true,
+    rngSeed: 74,
+  });
+  await flush();
+  assert.equal(guest2.doc.body.dataset.view, 'race');
+  [...guest2.createdPeers[0]._conns][0].close();
+  await flush();
+  clock2.advance(2000);
+  await flush();
+  assert.equal(guest2.ctx.raceState().linked, true, 'blocked-storage guest must reconnect to working host with same secret');
+  assert.notEqual(guest2.$('conn').textContent, 'This race already has two players.');
+});
+
+test('keyboard Space, Enter on pad, and Escape control inspection, solve, and cancel', async () => {
+  const bus = new PeerBus();
+  const clock = createFakeClock();
+
+  const host = createClient({ bus, clock, rngSeed: 81 });
+  host.$('name').value = 'Host';
+  host.$('host').click();
+  await flush();
+  const code = host.ctx.raceState().code;
+
+  const guest = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: { 'sb:name': JSON.stringify('Guest') },
+    rngSeed: 82,
+  });
+  await flush();
+
+  // Short Space press -> inspection, then Escape cancels back to idle 0.00
+  host.doc.dispatch('keydown', { code: 'Space', key: ' ' });
+  clock.advance(50);
+  host.doc.dispatch('keyup', { code: 'Space', key: ' ' });
+  assert.equal(host.$('pad').className, 'pad inspect');
+  host.doc.dispatch('keydown', { code: 'Escape', key: 'Escape' });
+  assert.equal(host.$('pad').className, 'pad idle');
+  assert.equal(host.$('time').textContent, '0.00');
+
+  // Hold Space for 350ms -> ready -> release -> running -> Space stops and records solve
+  host.doc.dispatch('keydown', { code: 'Space', key: ' ' });
+  clock.advance(350);
+  assert.equal(host.$('pad').className, 'pad ready');
+  host.doc.dispatch('keyup', { code: 'Space', key: ' ' });
+  assert.equal(host.$('pad').className, 'pad running');
+  clock.advance(4321);
+  host.doc.dispatch('keydown', { code: 'Space', key: ' ' });
+  host.doc.dispatch('keyup', { code: 'Space', key: ' ' });
+  await flush();
+  assert.equal(host.$('my-time').textContent, '4.32');
+
+  // Guest uses Enter while focused on #pad
+  guest.doc.dispatch('keydown', { code: 'Enter', key: 'Enter', target: guest.$('pad') });
+  clock.advance(350);
+  assert.equal(guest.$('pad').className, 'pad ready');
+  guest.doc.dispatch('keyup', { code: 'Enter', key: 'Enter', target: guest.$('pad') });
+  clock.advance(5000);
+  guest.doc.dispatch('keydown', { code: 'Enter', key: 'Enter', target: guest.$('pad') });
+  guest.doc.dispatch('keyup', { code: 'Enter', key: 'Enter', target: guest.$('pad') });
+  await flush();
+  assert.equal(guest.$('my-time').textContent, '5.00');
 });
