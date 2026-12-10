@@ -1,0 +1,729 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const LOGIC_SRC = readFileSync(new URL('../race/logic.js', import.meta.url), 'utf8');
+const CORE_SRC = readFileSync(new URL('../race/race-core.js', import.meta.url), 'utf8');
+const RACE_SRC = readFileSync(new URL('../race/race.js', import.meta.url), 'utf8');
+const RACE_HTML = readFileSync(new URL('../race/index.html', import.meta.url), 'utf8');
+
+const ELEMENT_IDS = [
+  'conn', 'name', 'host', 'code', 'join',
+  'room-code', 'invite-url', 'copy', 'share', 'quit-lobby',
+  'me-name', 'me-score', 'op-score', 'op-name', 'round', 'pips', 'op-state',
+  'scramble', 'net', 'pad', 'time', 'cancel',
+  'result', 'result-line', 'my-time-label', 'my-time', 'op-time-label', 'op-time',
+  'next', 'next-wait', 'quit-race',
+  'winner', 'rounds-me', 'rounds-op', 'rounds', 'rematch', 'leave',
+];
+
+function createStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem(k) { return map.has(k) ? map.get(k) : null; },
+    setItem(k, v) { map.set(String(k), String(v)); },
+    removeItem(k) { map.delete(String(k)); },
+    clear() { map.clear(); },
+    _map: map,
+  };
+}
+
+function createFakeClock(startMs = 1_700_000_000_000) {
+  let now = startMs;
+  let nextId = 1;
+  const timers = new Map();
+  const rafs = new Map();
+
+  const clock = {
+    get now() { return now; },
+    setTimeout(fn, ms = 0) {
+      const id = nextId++;
+      timers.set(id, { fn, at: now + Math.max(0, ms), interval: null });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    setInterval(fn, ms = 0) {
+      const id = nextId++;
+      const step = Math.max(1, ms);
+      timers.set(id, { fn, at: now + step, interval: step });
+      return id;
+    },
+    clearInterval(id) { timers.delete(id); },
+    requestAnimationFrame(fn) {
+      const id = nextId++;
+      rafs.set(id, fn);
+      return id;
+    },
+    cancelAnimationFrame(id) { rafs.delete(id); },
+    runRaf() {
+      const batch = [...rafs.entries()];
+      rafs.clear();
+      for (const [, fn] of batch) fn(now);
+    },
+    advance(ms) {
+      const target = now + ms;
+      while (true) {
+        let earliestId = null;
+        let earliest = null;
+        for (const [id, t] of timers.entries()) {
+          if (t.at <= target && (!earliest || t.at < earliest.at)) {
+            earliest = t;
+            earliestId = id;
+          }
+        }
+        if (!earliest) break;
+        now = earliest.at;
+        if (earliest.interval !== null) {
+          earliest.at = now + earliest.interval;
+        } else {
+          timers.delete(earliestId);
+        }
+        earliest.fn();
+      }
+      now = target;
+    },
+    activeCount() { return timers.size; },
+    rafCount() { return rafs.size; },
+  };
+  return clock;
+}
+
+class Emitter {
+  constructor() { this._handlers = new Map(); }
+  on(ev, fn) {
+    if (!this._handlers.has(ev)) this._handlers.set(ev, []);
+    this._handlers.get(ev).push(fn);
+  }
+  emit(ev, ...args) {
+    for (const fn of (this._handlers.get(ev) || []).slice()) fn(...args);
+  }
+}
+
+class PeerBus {
+  constructor() { this.peers = new Map(); }
+  createPeerClass(onCreate) {
+    const bus = this;
+    return class FakePeer extends Emitter {
+      constructor(id, opts) {
+        super();
+        this.id = id;
+        this.opts = opts;
+        this.iceSnapshot = opts?.config?.iceServers ? structuredClone(opts.config.iceServers) : [];
+        this.open = false;
+        this.disconnected = false;
+        this.destroyed = false;
+        this._conns = new Set();
+        onCreate?.(this);
+        queueMicrotask(() => {
+          if (this.destroyed) return;
+          if (bus.peers.has(id)) {
+            this.emit('error', { type: 'unavailable-id' });
+            return;
+          }
+          bus.peers.set(id, this);
+          this.open = true;
+          this.emit('open', id);
+        });
+      }
+      connect(targetId) {
+        const local = new Emitter();
+        local.open = false;
+        local.peer = targetId;
+        let remote = null;
+        local.send = (msg) => {
+          if (!local.open || !remote || !remote.open) return;
+          remote.emit('data', structuredClone(msg));
+        };
+        local.close = () => {
+          if (!local.open) return;
+          local.open = false;
+          local.emit('close');
+          if (remote && remote.open) {
+            remote.open = false;
+            remote.emit('close');
+          }
+        };
+        this._conns.add(local);
+        queueMicrotask(() => {
+          if (this.destroyed) return;
+          const target = bus.peers.get(targetId);
+          if (!target || target.destroyed) {
+            this.emit('error', { type: 'peer-unavailable' });
+            return;
+          }
+          remote = new Emitter();
+          remote.open = true;
+          remote.peer = this.id;
+          remote.send = (msg) => {
+            if (!remote.open || !local.open) return;
+            local.emit('data', structuredClone(msg));
+          };
+          remote.close = () => {
+            if (!remote.open) return;
+            remote.open = false;
+            remote.emit('close');
+            if (local.open) {
+              local.open = false;
+              local.emit('close');
+            }
+          };
+          target._conns.add(remote);
+          local.open = true;
+          target.emit('connection', remote);
+          local.emit('open');
+        });
+        return local;
+      }
+      reconnect() { this.disconnected = false; }
+      destroy() {
+        this.destroyed = true;
+        this.open = false;
+        if (bus.peers.get(this.id) === this) bus.peers.delete(this.id);
+        for (const c of this._conns) c.close();
+        this._conns.clear();
+      }
+    };
+  }
+}
+
+async function flush(rounds = 3) {
+  for (let i = 0; i < rounds; i++) {
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
+function createElement(id = '', tag = 'div', doc) {
+  const listeners = new Map();
+  const attrs = new Map();
+  const el = {
+    id,
+    tagName: tag.toUpperCase(),
+    value: '',
+    _textContent: '',
+    get textContent() { return this._textContent; },
+    set textContent(v) { this._textContent = v == null ? '' : String(v); },
+    hidden: false,
+    disabled: false,
+    className: '',
+    dataset: {},
+    children: [],
+    _innerHTML: '',
+    get innerHTML() { return this._innerHTML; },
+    set innerHTML(v) { this._innerHTML = String(v); this.children = []; },
+    onclick: null,
+    appendChild(child) { this.children.push(child); return child; },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatchEvent(type, ev = {}) {
+      const event = { target: el, preventDefault() {}, ...ev };
+      for (const fn of listeners.get(type) || []) fn(event);
+      return event;
+    },
+    click() {
+      const event = { target: el, detail: 1, preventDefault() {} };
+      if (typeof el.onclick === 'function') el.onclick(event);
+      for (const fn of listeners.get('click') || []) fn(event);
+    },
+    focus() { doc.activeElement = el; },
+    blur() { if (doc.activeElement === el) doc.activeElement = null; },
+    select() {},
+    setPointerCapture() {},
+    closest() { return null; },
+  };
+  return el;
+}
+
+function createClient({
+  bus = new PeerBus(),
+  clock = createFakeClock(),
+  hash = '',
+  local = {},
+  session = { 'sbr-ice': '' },
+  fetchImpl = async () => { throw new Error('unexpected fetch'); },
+  rngSeed = 1,
+} = {}) {
+  const localStorage = createStorage(local);
+  const sessionStorage = createStorage(session);
+  const createdPeers = [];
+  const docListeners = new Map();
+  const winListeners = new Map();
+  let wakeReleases = 0;
+
+  const doc = {
+    activeElement: null,
+    hidden: false,
+    visibilityState: 'visible',
+    body: { dataset: { view: 'start' } },
+    _els: new Map(),
+    getElementById(id) { return this._els.get(id) || null; },
+    createElement(tag) { return createElement('', tag, doc); },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    dispatch(type, ev = {}) {
+      const event = { target: { closest: () => null }, preventDefault() {}, ...ev };
+      for (const fn of docListeners.get(type) || []) fn(event);
+    },
+  };
+  for (const id of ELEMENT_IDS) {
+    const el = createElement(id, 'div', doc);
+    if (id === 'conn' || id === 'cancel' || id === 'result' || id === 'next-wait') el.hidden = true;
+    doc._els.set(id, el);
+  }
+
+  const location = {
+    origin: 'https://cube.arackal.org',
+    pathname: '/race/',
+    hash,
+  };
+  const history = {
+    calls: [],
+    replaceState(_state, _title, url) {
+      this.calls.push(url);
+      if (typeof url === 'string' && url.startsWith('#')) location.hash = url;
+      else if (url === location.pathname) location.hash = '';
+      else if (typeof url === 'string' && url.includes('#')) location.hash = '#' + url.split('#')[1];
+      else location.hash = '';
+    },
+  };
+
+  let seed = rngSeed >>> 0;
+  const crypto = {
+    getRandomValues(arr) {
+      for (let i = 0; i < arr.length; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        arr[i] = (seed >>> 24) & 0xff;
+      }
+      return arr;
+    },
+  };
+
+  class FakeAbortController {
+    constructor() { this.signal = { aborted: false }; }
+    abort() { this.signal.aborted = true; }
+  }
+
+  const RealDate = Date;
+  const FakeDate = new Proxy(RealDate, {
+    get(target, prop, receiver) {
+      if (prop === 'now') return () => clock.now;
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+
+  const ctx = {
+    URLSearchParams,
+    Date: FakeDate,
+    performance: { now: () => clock.now },
+    setTimeout: (fn, ms) => clock.setTimeout(fn, ms),
+    clearTimeout: (id) => clock.clearTimeout(id),
+    setInterval: (fn, ms) => clock.setInterval(fn, ms),
+    clearInterval: (id) => clock.clearInterval(id),
+    requestAnimationFrame: (fn) => clock.requestAnimationFrame(fn),
+    cancelAnimationFrame: (id) => clock.cancelAnimationFrame(id),
+    document: doc,
+    location,
+    history,
+    localStorage,
+    sessionStorage,
+    crypto,
+    AbortController: FakeAbortController,
+    fetch: fetchImpl,
+    navigator: {
+      clipboard: { writeText: async () => {} },
+      wakeLock: {
+        request: async () => ({
+          release: async () => { wakeReleases++; },
+        }),
+      },
+    },
+    Peer: bus.createPeerClass((p) => createdPeers.push(p)),
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    dispatch(type, ev = {}) {
+      const event = { preventDefault() {}, ...ev };
+      for (const fn of winListeners.get(type) || []) fn(event);
+    },
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+
+  vm.createContext(ctx);
+  vm.runInContext(LOGIC_SRC, ctx, { filename: 'race/logic.js' });
+  vm.runInContext(CORE_SRC, ctx, { filename: 'race/race-core.js' });
+  vm.runInContext(RACE_SRC, ctx, { filename: 'race/race.js' });
+
+  const $ = (id) => doc.getElementById(id);
+
+  function doSolve(durationMs, { inspectMs = 0 } = {}) {
+    if (inspectMs > 0) {
+      $('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 1 });
+      clock.advance(50);
+      ctx.dispatch('pointerup', { pointerId: 1 });
+      clock.advance(inspectMs);
+    }
+    $('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 2 });
+    clock.advance(350); // past HOLD_MS (300)
+    ctx.dispatch('pointerup', { pointerId: 2 });
+    clock.advance(durationMs);
+    $('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 3 });
+    ctx.dispatch('pointerup', { pointerId: 3 });
+  }
+
+  return {
+    ctx,
+    doc,
+    $,
+    clock,
+    location,
+    history,
+    localStorage,
+    sessionStorage,
+    createdPeers,
+    doSolve,
+    get wakeReleases() { return wakeReleases; },
+    cleanup() {
+      // Leave if active so fake intervals/peers are cleaned up
+      if (ctx.raceState().code) {
+        const view = doc.body.dataset.view;
+        if (view === 'lobby') $('quit-lobby').click();
+        else if (view === 'over') $('leave').click();
+        else {
+          clock.advance(600);
+          $('quit-race').click();
+        }
+      }
+    },
+  };
+}
+
+test('race/index.html contains all expected DOM ids, metadata, favicons, PeerJS path, and back link', () => {
+  for (const id of ELEMENT_IDS) {
+    assert.match(RACE_HTML, new RegExp(`id="${id}"`), `missing #${id} in race/index.html`);
+  }
+  assert.match(RACE_HTML, /<meta property="og:url" content="https:\/\/cube\.arackal\.org\/race\/">/);
+  assert.match(RACE_HTML, /<meta property="og:image" content="https:\/\/cube\.arackal\.org\/race\/og\.png">/);
+  assert.match(RACE_HTML, /<meta name="twitter:image" content="https:\/\/cube\.arackal\.org\/race\/og\.png">/);
+  assert.match(RACE_HTML, /<link rel="icon" href="\.\.\/favicon\.ico" sizes="32x32">/);
+  assert.match(RACE_HTML, /<link rel="icon" href="\.\.\/favicon\.svg" type="image\/svg\+xml">/);
+  assert.match(RACE_HTML, /<script src="\.\.\/vendor\/peerjs\.min\.js"><\/script>/);
+  assert.match(RACE_HTML, /<a class="linkbtn backlink" href="\.\.\/">cube·type<\/a>/);
+  assert.doesNotMatch(RACE_HTML, /site\.webmanifest/);
+});
+
+test('hosting a race generates https://cube.arackal.org/race/#CODE and updates lobby fields', async () => {
+  const host = createClient();
+  host.$('name').value = 'Alice';
+  host.$('host').click();
+  await flush();
+
+  const code = host.ctx.raceState().code;
+  assert.match(code, /^[A-Z2-9]{5}$/);
+  assert.equal(host.doc.body.dataset.view, 'lobby');
+  assert.equal(host.$('room-code').textContent, code);
+  assert.equal(host.$('invite-url').value, `https://cube.arackal.org/race/#${code}`);
+  assert.equal(host.location.hash, `#${code}`);
+  assert.equal(host.createdPeers.length, 1);
+  assert.equal(host.createdPeers[0].id, `cube-race-${code}`);
+  assert.equal(JSON.parse(host.localStorage.getItem('sb:name')), 'Alice');
+});
+
+test('opening #CODE without a saved name pre-fills #code and focuses #name; with a saved name auto-joins', async () => {
+  const firstVisit = createClient({ hash: '#ab12c' });
+  assert.equal(firstVisit.doc.body.dataset.view, 'start');
+  assert.equal(firstVisit.$('code').value, 'AB12C');
+  assert.equal(firstVisit.doc.activeElement, firstVisit.$('name'));
+  assert.equal(firstVisit.ctx.raceState().code, '');
+  assert.equal(firstVisit.$('conn').hidden, true);
+
+  const returning = createClient({
+    hash: '#AB12C',
+    local: { 'sb:name': JSON.stringify('Bob') },
+  });
+  assert.equal(returning.ctx.raceState().code, 'AB12C');
+  assert.equal(returning.$('conn').hidden, false);
+  assert.equal(returning.$('conn').textContent, 'Connecting…');
+  await flush();
+  assert.equal(returning.createdPeers.length, 1);
+  assert.match(returning.createdPeers[0].id, /^cube-race-guest-/);
+});
+
+test('host + guest full handshake, third player rejected as full, +2 marking, match summary, and rematch', async () => {
+  const bus = new PeerBus();
+  const clock = createFakeClock();
+
+  const host = createClient({ bus, clock, rngSeed: 11 });
+  host.$('name').value = 'Alice';
+  host.$('host').click();
+  await flush();
+
+  const code = host.ctx.raceState().code;
+  assert.equal(host.doc.body.dataset.view, 'lobby');
+
+  // Guest joins via hash with saved name
+  const guest = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: { 'sb:name': JSON.stringify('Bob') },
+    rngSeed: 22,
+  });
+  await flush();
+
+  // Both transitioned to race view with same scramble and synced names
+  assert.equal(host.doc.body.dataset.view, 'race');
+  assert.equal(guest.doc.body.dataset.view, 'race');
+  assert.equal(host.$('op-name').textContent, 'Bob');
+  assert.equal(guest.$('op-name').textContent, 'Alice');
+  const r1Scramble = host.$('scramble').textContent;
+  assert.equal(guest.$('scramble').textContent, r1Scramble);
+  assert.ok(host.localStorage.getItem(`sbr:seat:${code}`));
+
+  // Third player tries to join the same room -> rejected with "full"
+  const intruder = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: { 'sb:name': JSON.stringify('Eve') },
+    rngSeed: 33,
+  });
+  await flush();
+  assert.equal(intruder.$('conn').textContent, 'This race already has two players.');
+  assert.equal(intruder.doc.body.dataset.view, 'start');
+  assert.equal(host.$('op-name').textContent, 'Bob');
+
+  // Impersonator knowing guest's uid but not the per-room seat secret -> also rejected with "full"
+  const spoofer = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: {
+      'sb:name': JSON.stringify('Mallory'),
+      'sbr:id': guest.localStorage.getItem('sbr:id'),
+    },
+    rngSeed: 99,
+  });
+  await flush();
+  assert.equal(spoofer.$('conn').textContent, 'This race already has two players.');
+  assert.equal(spoofer.doc.body.dataset.view, 'start');
+  assert.equal(host.$('op-name').textContent, 'Bob');
+
+  // Round 1: Host gets a +2 penalty (15.5s inspection + 9.00s solve = 11.00+), Guest gets 10.50s -> Guest wins R1
+  host.doSolve(9000, { inspectMs: 15500 });
+  assert.equal(host.$('result').hidden, false);
+  assert.equal(host.$('my-time').textContent, '11.00+');
+  assert.equal(host.$('result-line').textContent, 'Waiting for Bob…');
+
+  guest.doSolve(10500);
+  await flush();
+
+  assert.equal(host.$('my-time').textContent, '11.00+');
+  assert.equal(host.$('op-time').textContent, '10.50');
+  assert.equal(host.$('op-time').dataset.win, '1');
+  assert.equal(host.$('result-line').textContent, 'Bob took round 1');
+  assert.equal(guest.$('op-time').textContent, '11.00+');
+  assert.equal(guest.$('my-time').textContent, '10.50');
+  assert.equal(guest.$('result-line').textContent, 'You took round 1');
+
+  // Advance through rounds 2, 3, 4 where Host wins 3-1
+  const nextRound = async () => {
+    clock.advance(600); // pass settled() 500ms guard
+    host.$('next').click();
+    assert.equal(host.$('next').disabled, true);
+    assert.equal(host.$('next-wait').hidden, false);
+    guest.$('next').click();
+    await flush();
+  };
+
+  await nextRound();
+  assert.equal(host.$('round').textContent, 'Round 2');
+  assert.equal(guest.$('round').textContent, 'Round 2');
+  assert.notEqual(host.$('scramble').textContent, r1Scramble);
+  assert.equal(host.$('scramble').textContent, guest.$('scramble').textContent);
+
+  // Round 2: Host wins (8.00 vs 9.50) -> 1-1
+  host.doSolve(8000);
+  guest.doSolve(9500);
+  await flush();
+  await nextRound();
+
+  // Round 3: Host wins (7.50 vs 9.00) -> 2-1
+  host.doSolve(7500);
+  guest.doSolve(9000);
+  await flush();
+  await nextRound();
+
+  // Round 4: Host wins (7.00 vs 8.50) -> 3-1 -> Match over!
+  host.doSolve(7000);
+  guest.doSolve(8500);
+  await flush();
+
+  assert.equal(host.doc.body.dataset.view, 'over');
+  assert.equal(guest.doc.body.dataset.view, 'over');
+  assert.equal(host.$('winner').textContent, 'You win 3–1');
+  assert.equal(guest.$('winner').textContent, 'Alice wins 3–1');
+
+  // Verify +2 marking appears in the match summary table (Row 1)
+  assert.equal(host.$('rounds').children.length, 4);
+  const hostR1Cells = host.$('rounds').children[0].children.map((td) => td.textContent);
+  assert.deepEqual(hostR1Cells, ['1', '11.00+', '10.50', 'Bob']);
+  const guestR1Cells = guest.$('rounds').children[0].children.map((td) => td.textContent);
+  assert.deepEqual(guestR1Cells, ['1', '10.50', '11.00+', 'You']);
+
+  // Rematch: Host requests first, Guest accepts -> fresh game 2, round 1, new scramble
+  host.$('rematch').click();
+  await flush();
+  assert.equal(host.$('rematch').disabled, true);
+  assert.equal(host.$('rematch').textContent, 'Waiting for Bob');
+  assert.equal(guest.$('rematch').textContent, 'Alice wants a rematch');
+
+  guest.$('rematch').click();
+  await flush();
+  assert.equal(host.doc.body.dataset.view, 'race');
+  assert.equal(guest.doc.body.dataset.view, 'race');
+  assert.equal(host.$('round').textContent, 'Round 1');
+  assert.equal(host.$('me-score').textContent, '0');
+  assert.equal(host.$('op-score').textContent, '0');
+  assert.notEqual(host.$('scramble').textContent, r1Scramble);
+  assert.equal(host.$('scramble').textContent, guest.$('scramble').textContent);
+});
+
+test('leaving a room resets an in-progress inspection/timer and clears hash back to /race/', async () => {
+  const bus = new PeerBus();
+  const clock = createFakeClock();
+
+  const host = createClient({ bus, clock, rngSeed: 41 });
+  host.$('name').value = 'Host';
+  host.$('host').click();
+  await flush();
+  const code = host.ctx.raceState().code;
+
+  const guest = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: { 'sb:name': JSON.stringify('Guest') },
+    rngSeed: 42,
+  });
+  await flush();
+
+  // Start inspection on host (short tap on pad)
+  host.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 1 });
+  clock.advance(50);
+  host.ctx.dispatch('pointerup', { pointerId: 1 });
+  assert.equal(host.$('pad').className, 'pad inspect');
+  assert.equal(host.$('cancel').hidden, false);
+  assert.ok(host.clock.rafCount() > 0);
+
+  // Leave the race via #quit-race (after settled() window)
+  clock.advance(600);
+  host.$('quit-race').click();
+  await flush();
+
+  assert.equal(host.doc.body.dataset.view, 'start');
+  assert.equal(host.ctx.raceState().code, '');
+  assert.equal(host.location.hash, '');
+  assert.equal(host.history.calls.at(-1), '/race/');
+  assert.equal(host.$('pad').className, 'pad idle');
+  assert.equal(host.$('cancel').hidden, true);
+  assert.equal(host.clock.rafCount(), 0);
+  assert.equal(host.wakeReleases, 1);
+});
+
+test('TURN relay fetches default worker URL, caches TURN servers into ICE.iceServers, respects sbr-ice override, and falls back to STUN', async () => {
+  // 1. Default URL fetch + caching into ICE.iceServers
+  const calls = [];
+  const clock1 = createFakeClock();
+  const c1 = createClient({
+    clock: clock1,
+    session: {}, // no sbr-ice override -> default worker URL
+    fetchImpl: async (url, opts) => {
+      calls.push({ url, opts });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ttl: 3600,
+          iceServers: [
+            { urls: ['turn:turn.example.com:3478', 'turns:turn.example.com:5349'], username: 'u1', credential: 'p1' },
+            { urls: 'javascript:bad' }, // should be stripped by cleanServers
+          ],
+        }),
+      };
+    },
+  });
+
+  c1.$('host').click();
+  await flush();
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://country-race-turn.scriblesean.workers.dev/ice');
+  assert.equal(calls[0].opts.credentials, 'omit');
+  assert.equal(calls[0].opts.cache, 'no-store');
+
+  assert.equal(c1.createdPeers.length, 1);
+  assert.deepEqual(c1.createdPeers[0].iceSnapshot, [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: ['turn:turn.example.com:3478', 'turns:turn.example.com:5349'], username: 'u1', credential: 'p1' },
+  ]);
+
+  // Reading ICE.iceServers again within TTL uses cached relay without another fetch
+  const cached = structuredClone(c1.createdPeers[0].opts.config.iceServers);
+  assert.equal(cached.length, 2);
+  assert.equal(calls.length, 1);
+
+  // 2. sessionStorage sbr-ice="" skips fetch completely and uses STUN only
+  let emptyFetchCount = 0;
+  const c2 = createClient({
+    session: { 'sbr-ice': '' },
+    fetchImpl: async () => { emptyFetchCount++; throw new Error('should not fetch'); },
+  });
+  c2.$('host').click();
+  await flush();
+  assert.equal(emptyFetchCount, 0);
+  assert.deepEqual(c2.createdPeers[0].iceSnapshot, [{ urls: 'stun:stun.l.google.com:19302' }]);
+
+  // 3. sessionStorage sbr-ice custom URL is respected
+  const customUrls = [];
+  const c3 = createClient({
+    session: { 'sbr-ice': 'https://custom.relay.test/ice' },
+    fetchImpl: async (url) => {
+      customUrls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ttl: 600,
+          iceServers: [{ urls: 'turns:custom.relay.test:443', username: 'cu', credential: 'cp' }],
+        }),
+      };
+    },
+  });
+  c3.$('host').click();
+  await flush();
+  assert.deepEqual(customUrls, ['https://custom.relay.test/ice']);
+  assert.deepEqual(c3.createdPeers[0].iceSnapshot, [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: ['turns:custom.relay.test:443'], username: 'cu', credential: 'cp' },
+  ]);
+
+  // 4. Fetch failure falls back cleanly to STUN
+  let failCalls = 0;
+  const c4 = createClient({
+    session: {},
+    fetchImpl: async () => { failCalls++; throw new Error('network down'); },
+  });
+  c4.$('host').click();
+  await flush();
+  assert.equal(failCalls, 1);
+  assert.equal(c4.createdPeers.length, 1);
+  assert.deepEqual(c4.createdPeers[0].iceSnapshot, [{ urls: 'stun:stun.l.google.com:19302' }]);
+});

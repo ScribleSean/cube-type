@@ -1,0 +1,209 @@
+/* Cube race. Greys for structure, one accent (the round winner), red-then-green only on the timer. */
+:root {
+  --bg: #edeae5;
+  --surface: #f4f1ec;
+  --raised: #faf8f4;
+  --text: #292d28;
+  --muted: #5b6056;
+  --faint: #8a8e84;
+  --line: #dcd8d0;
+  --track: #d3d3ca;
+  --accent: #4d6a45;
+  --hold: #b3372d;
+  --ready: #2c8a47;
+  --gap: clamp(0.6rem, 1.6dvh, 1rem);
+  --tap: 2.75rem; /* 44px at the default text size */
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1917;
+    --surface: #232220;
+    --raised: #2d2c29;
+    --text: #f0eee8;
+    --muted: #a5a59b;
+    --faint: #7b7c73;
+    --line: #353430;
+    --track: #45443f;
+    --accent: #9cc48e;
+    --hold: #f27d70;
+    --ready: #63d388;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding:
+    max(0.75rem, env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-right))
+    max(0.75rem, env(safe-area-inset-bottom))
+    max(1rem, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+  font: 1rem/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* One view at a time. */
+body:not([data-view="start"]) [data-v="start"],
+body:not([data-view="lobby"]) [data-v="lobby"],
+body:not([data-view="race"]) [data-v="race"],
+body:not([data-view="over"]) [data-v="over"] { display: none; }
+
+.view { flex: 1; display: flex; flex-direction: column; gap: var(--gap); width: 100%; min-width: 0; margin-inline: auto; }
+.narrow { max-width: 26rem; padding-top: clamp(0.5rem, 9dvh, 5rem); }
+.race { max-width: 44rem; }
+
+.conn { align-self: center; max-width: 100%; padding: 0.4rem 0.9rem; border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 0.875rem; text-align: center; }
+.title { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; color: var(--muted); margin-bottom: 0.25rem; }
+.label { font-size: 0.8125rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.card { background: var(--surface); border-radius: 1rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Controls: one height, one radius. */
+.field, .btn {
+  min-height: 3.25rem;
+  min-width: 0;
+  border-radius: 0.75rem;
+  border: 1px solid var(--line);
+  font: inherit;
+  font-size: max(1rem, 16px); /* never below 16px, so iOS does not zoom */
+  color: inherit;
+}
+.field { width: 100%; padding: 0 0.9rem; background: var(--raised); }
+.field::placeholder { color: var(--faint); }
+.btn { padding: 0.4rem 1.1rem; line-height: 1.2; overflow-wrap: anywhere; background: var(--surface); font-weight: 500; cursor: pointer; touch-action: manipulation; }
+.btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.btn:active { opacity: 0.7; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+:is(.field, .btn, .pad):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.row { display: flex; gap: 0.6rem; }
+.row > .field { flex: 1; }
+.row.even > * { flex: 1 1 0; }
+.code { font-family: var(--mono); font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; }
+.code::placeholder { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.or { display: flex; align-items: center; gap: 0.75rem; color: var(--faint); font-size: 0.8125rem; margin-block: 0.35rem; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+/* Lobby */
+.codecard { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: clamp(1rem, 3.5dvh, 1.75rem) 1rem; }
+.roomcode { font: 600 clamp(2.5rem, 15vw, 4rem)/1.1 var(--mono); letter-spacing: 0.18em; margin-right: -0.18em; /* trailing space of the last letter */ }
+.url { color: var(--muted); font-size: max(1rem, 16px); text-overflow: ellipsis; }
+.waiting { display: flex; align-items: center; justify-content: center; gap: 0.5rem; color: var(--muted); margin-top: 0.5rem; }
+.dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--faint); animation: pulse 1.6s ease-in-out infinite; }
+
+/* Race: scoreboard strip. Three columns, two rows; cells in a row share a baseline. */
+.board { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline; gap: 0.15rem 0.75rem; padding-bottom: var(--gap); border-bottom: 1px solid var(--line); }
+.who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board .op { text-align: right; justify-self: end; max-width: 100%; }
+.score { display: flex; align-items: baseline; gap: 0.5rem; font-size: clamp(1.75rem, 8vw, 2.25rem); line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.score i { font-style: normal; font-weight: 400; color: var(--faint); }
+.meta { font-size: 0.8125rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.quiet { color: var(--faint); }
+.pips { display: flex; gap: 0.3rem; align-self: center; justify-self: center; }
+.pips i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--track); }
+.pips i.win { background: var(--accent); }
+.pips i.loss { background: var(--faint); }
+.pips i.tie { background: linear-gradient(90deg, var(--accent) 50%, var(--faint) 50%); }
+.pips i.now { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
+
+/* Opponent's live state: a dot and one word. Only Solving moves. */
+.state { display: inline-flex; align-items: center; gap: 0.4rem; overflow: visible; }
+.state::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--track); }
+.state[data-state="ready" i]::before { background: var(--faint); }
+.state[data-state="inspecting" i]::before { background: var(--muted); }
+.state[data-state="solving" i] { color: var(--text); }
+.state[data-state="solving" i]::before { background: var(--text); animation: pulse 1s ease-in-out infinite; }
+.state[data-state="done" i] { color: var(--text); }
+.state[data-state="done" i]::before { background: var(--text); }
+.state[data-state="away" i]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); }
+@keyframes pulse { 50% { opacity: 0.25; transform: scale(0.8); } }
+
+/* Scramble and net */
+.scr { display: flex; flex-direction: column; align-items: center; gap: var(--gap); text-align: center; }
+.moves { font: 600 clamp(1.25rem, 5.6vw, 1.75rem)/1.4 var(--mono); word-spacing: 0.15em; text-wrap: balance; overflow-wrap: anywhere; }
+.net { --cell: clamp(0.5rem, min(2.9vw, 1.45dvh), 0.9rem); display: grid; grid-template-columns: repeat(12, var(--cell)); grid-auto-rows: var(--cell); gap: 1px; justify-content: center; }
+.net i { border-radius: 2px; }
+.cU { background: #f7f7f7; outline: 1px solid #c8c8c2; outline-offset: -1px; }
+.cD { background: #ffd500; }
+.cF { background: #009b48; }
+.cB { background: #0046ad; }
+.cR { background: #b71234; }
+.cL { background: #ff5800; }
+
+/* The pad takes whatever height is left. Nothing sits on it except Cancel during inspection. */
+.padwrap { position: relative; flex: 1 1 0; min-height: clamp(8rem, 24dvh, 14rem); display: flex; container-type: size; }
+.pad {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  outline: none;
+}
+.time { font: 700 clamp(3rem, min(21cqw, 50cqh), 9rem)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; pointer-events: none; }
+.pad.holding { border-color: var(--hold); }
+.pad.holding .time { color: var(--hold); }
+.pad.ready { border-color: var(--ready); }
+.pad.ready .time { color: var(--ready); }
+.pad.inspect .time { color: var(--muted); }
+.pad.running { background: var(--raised); }
+.pad[aria-disabled="true"] { cursor: default; }
+.cancel { position: absolute; top: 0.6rem; right: 0.6rem; min-height: var(--tap); background: var(--bg); }
+
+/* Result: the line, two times side by side, then what happens next. */
+.result { display: grid; gap: 0.6rem; padding: 0.9rem 1rem 1rem; }
+.resultline { overflow-wrap: anywhere; font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.01em; }
+.times { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+.cell { display: grid; gap: 0.1rem; min-width: 0; }
+.t { font: 600 clamp(1.5rem, 7.5vw, 2rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--muted); }
+/* The round's winner gets the accent; the other time stays grey. */
+.t[data-win="1"], .t.win { color: var(--accent); }
+.nextwait { min-height: var(--tap); display: grid; place-items: center; font-size: 0.875rem; color: var(--muted); text-align: center; }
+/* Once the round is in, the net has done its job: give its room to the pad. */
+.race:has(#result:not([hidden])) .net { display: none; }
+.race:has(#result:not([hidden])) .moves { font-size: clamp(0.95rem, 4vw, 1.2rem); color: var(--muted); font-weight: 500; }
+
+/* Over */
+.winner { font-size: clamp(2rem, 10vw, 2.75rem); line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; text-wrap: balance; margin-bottom: 0.25rem; }
+.tablecard { padding: 0.5rem 1rem; }
+.rounds { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rounds th { font-size: 0.8125rem; font-weight: 500; color: var(--muted); text-align: left; padding: 0.5rem 0.4rem; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 7rem; }
+.rounds td { padding: 0.65rem 0.4rem; border-bottom: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.rounds td:last-child { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; }
+.rounds tr:last-child td { border-bottom: 0; }
+.rounds td:first-child { color: var(--text); }
+.rounds :is(td, th):nth-child(n+2), .rounds .r { text-align: right; }
+.rounds td:nth-child(2), .rounds td:nth-child(3) { font-family: var(--mono); }
+.rounds tr[data-win="me"] td:nth-child(2), .rounds tr[data-win="op"] td:nth-child(3) { color: var(--accent); font-weight: 600; }
+.rounds td:last-child { font-size: 0.8125rem; }
+
+@media (min-width: 48rem) {
+  .board { gap: 0.25rem 1.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot, .state::before { animation: none !important; }
+}
+
+/* Once my time is in, the pad has nothing to do: the result takes its place and its times carry the screen. */
+.race:has(#result:not([hidden])) .padwrap { display: none; }
+.race:has(#result:not([hidden])) .result { margin-block: auto; }
+.race:has(#result:not([hidden])) .result .t { font-size: clamp(2.25rem, 13vw, 4rem); }
+.linkbtn { display: inline-flex; align-items: center; justify-content: center; justify-self: center; align-self: center; min-height: 44px; padding: 0 1rem; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.9375rem; text-decoration: none; cursor: pointer; touch-action: manipulation; }
+.linkbtn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 8px; }
+.backlink { margin-top: auto; }
