@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cube Type has moved to cube.arackal.org</title>
+<meta name="robots" content="noindex">
+<noscript><meta http-equiv="refresh" content="0; url=https://cube.arackal.org/"></noscript>
+<script id="old-origin-redirect">
+// Hosted on cube-type.arackal.org after cutover so existing players' localStorage profiles
+// carry over to cube.arackal.org/#migrate=<base64url> (where cube.arackal.org asks before importing).
+(function () {
+  var TARGET = 'https://cube.arackal.org';
+  var pathname = location.pathname || '/';
+  var search = location.search || '';
+  var hash = location.hash || '';
+  var plain = TARGET + pathname + search + hash;
+  var hasRaceRoute = /^\/race(?:\/|$)/.test(pathname) || /[?&]race(?:=|&|$)/.test(search) || (hash.length > 1 && hash.indexOf('#migrate=') !== 0);
+
+  function hasSaved(blob) {
+    if (!blob || typeof blob !== 'object' || !blob.profiles || typeof blob.profiles !== 'object') return false;
+    var list = Object.values(blob.profiles);
+    if (!list.length) return false;
+    if (list.length > 1) return true;
+    var only = list[0];
+    if (!only || typeof only !== 'object') return false;
+    if (Array.isArray(only.records) && only.records.length > 0) return true;
+    if (only.onboarded === true || only.played === true) return true;
+    if (typeof only.name === 'string' && only.name.trim() && only.name.trim() !== 'player') return true;
+    return false;
+  }
+
+  function toBase64Url(str) {
+    var bytes = new TextEncoder().encode(str);
+    var bin = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  var dest = plain;
+  if (!hasRaceRoute) {
+    try {
+      var raw = localStorage.getItem('cubetype:profiles');
+      if (raw && raw.length <= 1500000) {
+        var parsed = JSON.parse(raw);
+        if (hasSaved(parsed)) dest = TARGET + '/#migrate=' + toBase64Url(raw);
+      }
+    } catch {}
+  }
+  location.replace(dest);
+})();
+</script>
+<style>
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; color: #ecebe6; background: #2b2d31; }
+  a { color: #8ccaf2; }
+</style>
+</head>
+<body>
+  <p>Cube Type has moved to <a href="https://cube.arackal.org/">cube.arackal.org</a>.</p>
+</body>
+</html>

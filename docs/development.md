@@ -34,6 +34,7 @@ intro, overlays and word line with stubbed DOM objects.
 | `src/stats.js` | Best, ao5, ao12, means |
 | `src/profiles.js` | Profiles, settings, history, and JSON export/import in localStorage; parses what it loads |
 | `src/migrate.js` | Encodes/decodes one-time `#migrate=` profile transfer payloads |
+| `old-origin/index.html` | Standalone redirect page for `cube-type.arackal.org` after cutover (hosted on the retired `cube-race` GitHub Pages repo once its `CNAME` switches to `cube-type.arackal.org`); forwards saved `localStorage` profiles to `https://cube.arackal.org/#migrate=...` |
 | `src/html.js` | The one HTML escaper (`escapeHtml`) |
 | `src/storage.js` | localStorage reads and writes that catch errors |
 | `src/keys.js` | Where a key press goes: the game, the menu bar or the browser |

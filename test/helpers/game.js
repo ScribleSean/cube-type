@@ -9,7 +9,8 @@ import { DEFAULT_SETTINGS, THEMES } from '../../src/profiles.js';
 import { logoFromUrl, markSvg, faviconUrl } from '../../src/brand.js';
 import { keyRoute, isControl, clickReturnsFocus } from '../../src/keys.js';
 import { raceRedirectUrl } from '../../src/race-route.js';
-import { decodeMigrationHash } from '../../src/migrate.js';
+import { encodeMigrationHash, decodeMigrationHash } from '../../src/migrate.js';
+import { escapeHtml } from '../../src/html.js';
 
 export function game({ hash = '', profiles: customProfiles, onOnboardingStart } = {}) {
   const nodes = new Map(), timers = new Map();
@@ -19,7 +20,7 @@ export function game({ hash = '', profiles: customProfiles, onOnboardingStart } 
   const history = { replaceState(_s, _t, url) { historyReplaced.push(url); location.hash = ''; } };
   const noop = () => {};
   function node(id) {
-    if (!nodes.has(id)) nodes.set(id, { value: ' ', dataset: {}, style: { setProperty: noop },
+    if (!nodes.has(id)) nodes.set(id, { value: ' ', dataset: {}, hidden: id === '#migrate', style: { setProperty: noop },
       classList: { toggle: noop, add: noop, remove: noop }, listeners: {},
       addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
       emit(type, props = {}) { for (const fn of this.listeners[type] || []) fn({ preventDefault: noop, ...props }); },
@@ -37,7 +38,7 @@ export function game({ hash = '', profiles: customProfiles, onOnboardingStart } 
     mismatches: () => [], setAccent: noop, turn: noop, pulse: noop };
   const board = { words: { R: 'red' }, layout: noop, assign: noop, draw: noop, fire: noop, flashWrong: noop,
     matches: (text) => 'red'.startsWith(text) ? ['R'] : [] };
-  const context = vm.createContext({ Cube, Typing, makeContext, createFinesse, createDrill, keyRoute, isControl, clickReturnsFocus, raceRedirectUrl, decodeMigrationHash,
+  const context = vm.createContext({ Cube, Typing, makeContext, createFinesse, createDrill, keyRoute, isControl, clickReturnsFocus, raceRedirectUrl, encodeMigrationHash, decodeMigrationHash, escapeHtml,
     THEMES, logoFromUrl, markSvg, faviconUrl, location, history,
     profiles: customProfiles || { active: () => ({ id: 'p', settings: { ...DEFAULT_SETTINGS }, onboarded: true }), addRecord: noop, onExternalChange: noop },
     createSound: () => new Proxy({}, { get: () => noop }), createScene: () => scene, createBoard: () => board,

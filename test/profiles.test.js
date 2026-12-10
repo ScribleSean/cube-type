@@ -214,5 +214,60 @@ test('importData merges non-destructively with existing profiles, deduplicates r
   assert.equal(target.list().length, 2);
   const p1 = target.list().find((p) => p.id === 'p1');
   assert.deepEqual(p1.records.map((r) => r.time), [19, 20, 22, 17]);
-  assert.equal(target.active().id, 'p2');
+  assert.equal(target.active().id, 'p1', 'merging into an existing account must not switch active profile');
+});
+
+test('parseRecord and importData reject impossible fake records (e.g. 0.01 s sprint) and never overwrite a better record', async () => {
+  const target = await loadWith({
+    active: 'p1',
+    profiles: {
+      p1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        settings: { theme: 'frost' },
+        records: [{ ...run(14.5), at: 1000 }],
+      },
+    },
+  });
+
+  // Fake 0.01 s sprint, 0-turn sprint, absurd WPM, and worse duplicate at same timestamp
+  const res = target.importData({
+    active: 'p1',
+    profiles: {
+      p1: {
+        name: 'spoofed',
+        created: 100,
+        onboarded: true,
+        settings: { theme: 'arcade' },
+        records: [
+          { mode: 'sprint', time: 0.01, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 5000 },
+          { mode: 'sprint', time: 20, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 0, at: 5001 },
+          { mode: 'sprint', time: 20, wpm: 999, acc: 1, finesse: 1, faults: 0, turns: 20, at: 5002 },
+          { mode: 'sprint', time: 25, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 1000 }, // worse record at same timestamp
+        ],
+      },
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(target.active().name, 'alex', 'existing profile name must not be overwritten');
+  assert.equal(target.active().settings.theme, 'frost', 'existing profile settings must not be overwritten');
+  assert.deepEqual(target.active().records.map((r) => r.time), [14.5], 'fake 0.01s and worse duplicate must not replace 14.5s');
+
+  // Preview reports only valid records without mutating state
+  const preview = target.previewImport({
+    active: 'p2',
+    profiles: {
+      p2: {
+        name: 'sam',
+        records: [
+          { mode: 'sprint', time: 0.01, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 9000 },
+          { mode: 'sprint', time: 18, wpm: 55, acc: 0.98, finesse: 0.9, faults: 1, turns: 40, at: 9001 },
+        ],
+      },
+    },
+  });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.totalRecords, 1);
+  assert.equal(target.list().length, 1, 'previewImport must not mutate profiles');
 });

@@ -139,6 +139,7 @@ catch { document.documentElement.dataset.theme = 'soft'; }
   <div class="pbackup">
     <button id="btn-export" class="plink" type="button">export json</button>
     <button id="btn-import" class="plink" type="button">import json</button>
+    <button id="btn-copy-link" class="plink" type="button">copy link</button>
     <input id="pfile" type="file" accept="application/json,.json" hidden>
   </div>
   <div class="plinks">
@@ -148,6 +149,7 @@ catch { document.documentElement.dataset.theme = 'soft'; }
 </div>
 
 <div id="onboarding" class="overlay" hidden><div class="sheet ob"></div></div>
+<div id="migrate" class="overlay" hidden><div class="sheet ob" id="migrate-body"></div></div>
 <div id="results" class="overlay" hidden><div class="sheet" id="res"></div></div>
 <div id="stats" class="overlay" hidden><div class="sheet" id="stats-body"></div></div>
 

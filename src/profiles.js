@@ -32,6 +32,9 @@ const RECORD_FIELDS = {
   drill: ['time', 'wpm', 'acc', 'done', 'rate', 'streak', 'misses'],
 };
 const COUNTS = ['faults', 'turns', 'solves', 'done', 'streak', 'misses'];
+const MAX_TIME = 86400;
+const MAX_WPM = 400;
+const MAX_DRILL_RATE = 600;
 function parseRecord(r) {
   if (!isObject(r) || !MODES.includes(r.mode)) return null;
   for (const key of RECORD_FIELDS[r.mode]) {
@@ -40,6 +43,10 @@ function parseRecord(r) {
     if (['acc', 'finesse'].includes(key) && v > 1) return null;
     if (COUNTS.includes(key) && !Number.isSafeInteger(v)) return null;
   }
+  if (r.time <= 0 || r.time > MAX_TIME || r.wpm > MAX_WPM) return null;
+  if (r.mode === 'sprint' && (r.time < 1 || r.turns < 1 || r.faults > r.turns)) return null;
+  if (r.mode === 'zen' && (r.time < 0.5 || (r.solves > 0 && (r.turns < r.solves || r.time / r.solves < 1)))) return null;
+  if (r.mode === 'drill' && (r.time < 0.5 || r.done < 1 || r.streak > r.done || r.rate > MAX_DRILL_RATE)) return null;
   const rec = { ...numbersOf(r), mode: r.mode };
   if (isObject(r.segments)) rec.segments = Object.fromEntries(Object.entries(numbersOf(r.segments)).filter(([key, v]) => ['cross', 'f2l', 'oll', 'pll'].includes(key) && v >= 0 && v <= r.time));
   return rec;
@@ -84,16 +91,39 @@ const isBlankDefault = (d) => {
   const only = list[0];
   return !only.onboarded && only.records.length === 0 && only.name === 'player';
 };
-const recordKey = (r) => `${r.at ?? ''}:${r.mode}:${r.time}:${r.turns ?? r.done ?? ''}`;
+const recordSlot = (r) => (typeof r.at === 'number' && Number.isFinite(r.at) ? `at:${r.at}:${r.mode}` : `val:${r.mode}:${r.time}:${r.turns ?? r.done ?? ''}`);
+function isBetterRecord(candidate, current) {
+  if (candidate.mode !== current.mode) return false;
+  if (candidate.mode === 'sprint') return candidate.time < current.time;
+  if (candidate.mode === 'zen') return candidate.solves > current.solves || (candidate.solves === current.solves && candidate.time < current.time);
+  if (candidate.mode === 'drill') return candidate.rate > current.rate || (candidate.rate === current.rate && candidate.done > current.done);
+  return false;
+}
 function mergeRecords(existing, incoming) {
-  const seen = new Set(existing.map(recordKey));
-  const merged = [...existing];
+  const bySlot = new Map();
+  for (const r of existing) bySlot.set(recordSlot(r), r);
   for (const r of incoming) {
-    const k = recordKey(r);
-    if (!seen.has(k)) { seen.add(k); merged.push(r); }
+    const k = recordSlot(r);
+    const cur = bySlot.get(k);
+    if (!cur || isBetterRecord(r, cur)) bySlot.set(k, r);
   }
-  merged.sort((a, b) => (a.at || 0) - (b.at || 0));
-  if (merged.length > HISTORY_LIMIT) merged.splice(0, merged.length - HISTORY_LIMIT);
+  const merged = [...bySlot.values()].sort((a, b) => (a.at || 0) - (b.at || 0));
+  if (merged.length > HISTORY_LIMIT) {
+    // Preserve each mode's personal best record when trimming oldest entries.
+    const keep = new Set();
+    for (const mode of MODES) {
+      let best = null;
+      for (const r of merged) if (r.mode === mode && (!best || isBetterRecord(r, best))) best = r;
+      if (best) keep.add(best);
+    }
+    let drop = merged.length - HISTORY_LIMIT;
+    const trimmed = [];
+    for (const r of merged) {
+      if (drop > 0 && !keep.has(r)) { drop--; continue; }
+      trimmed.push(r);
+    }
+    return trimmed;
+  }
   return merged;
 }
 
@@ -164,6 +194,18 @@ export const profiles = {
     }
     return { version: 1, active: data.active, profiles: out };
   },
+  previewImport(raw) {
+    const incoming = parseBlob(raw);
+    if (!incoming) return { ok: false, profiles: [], totalRecords: 0 };
+    const list = Object.values(incoming.profiles).map((p) => ({
+      id: p.id,
+      name: p.name,
+      solves: p.records.filter((r) => r.mode === 'sprint').length,
+      total: p.records.length,
+    }));
+    const totalRecords = list.reduce((sum, p) => sum + p.total, 0);
+    return { ok: true, profiles: list, totalRecords };
+  },
   importData(raw) {
     const incoming = parseBlob(raw);
     if (!incoming) return { ok: false, imported: 0, records: 0 };
@@ -182,7 +224,6 @@ export const profiles = {
             data.profiles[id] = p;
           }
         }
-        if (Object.hasOwn(data.profiles, incoming.active)) data.active = incoming.active;
       }
       return { ok: true, imported: entries.length, records };
     });

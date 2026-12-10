@@ -181,35 +181,60 @@ test('tapping the running zen or drill finishes it; other taps start fresh', () 
   assert.equal(g.run('t0'), null, 'tapping running sprint did not restart fresh');
 });
 
-test('startup #migrate hash imports profiles, scrubs the URL hash, and skips onboarding', () => {
+test('startup #migrate hash asks before importing: cancel leaves profiles untouched, confirm imports and skips onboarding', () => {
   const payload = {
     version: 1,
     active: 'migrated',
     profiles: {
-      migrated: { name: 'alex', onboarded: true, settings: { theme: 'frost' }, records: [] },
+      migrated: { name: 'alex', onboarded: true, settings: { theme: 'frost' }, records: [{ mode: 'sprint', time: 20, wpm: 55, acc: 1, finesse: 1, faults: 0, turns: 40 }] },
     },
   };
   const hash = '#migrate=' + Buffer.from(JSON.stringify(payload)).toString('base64url');
+
+  // 1. Opening link scrubs hash and prompts; canceling does NOT import
   let imported = null;
-  let onboardStarts = 0;
-  let active = { id: 'default', name: 'player', onboarded: false, settings: { theme: 'soft' }, records: [] };
-  const g = game({
+  let active = { id: 'existing', name: 'me', onboarded: true, settings: { theme: 'soft' }, records: [] };
+  const gCancel = game({
     hash,
     profiles: {
       active: () => active,
       addRecord: () => {},
       onExternalChange: () => {},
+      previewImport: () => ({ ok: true, profiles: [{ id: 'migrated', name: 'alex', solves: 1, total: 1 }], totalRecords: 1 }),
+      importData(blob) { imported = blob; return { ok: true, imported: 1, records: 1 }; },
+    },
+  });
+  assert.equal(imported, null, 'opening #migrate link must not import before user confirms');
+  assert.equal(gCancel.node('#migrate').hidden, false, 'confirmation overlay must be shown');
+  assert.deepEqual(gCancel.historyReplaced, ['/'], 'migration hash should be scrubbed from the URL');
+  gCancel.node('#migrate').emit('click', { target: { closest: (sel) => (sel === '[data-act]' ? { dataset: { act: 'cancel' } } : null) } });
+  assert.equal(gCancel.node('#migrate').hidden, true);
+  assert.equal(imported, null, 'canceling prompt must not import');
+
+  // 2. Confirming prompt imports profile and skips onboarding
+  let onboardStarts = 0;
+  let active2 = { id: 'default', name: 'player', onboarded: false, settings: { theme: 'soft' }, records: [] };
+  const gConfirm = game({
+    hash,
+    profiles: {
+      active: () => active2,
+      addRecord: () => {},
+      onExternalChange: () => {},
+      previewImport: () => ({ ok: true, profiles: [{ id: 'migrated', name: 'alex', solves: 1, total: 1 }], totalRecords: 1 }),
       importData(blob) {
         imported = blob;
-        active = { id: 'migrated', ...blob.profiles.migrated };
-        return { ok: true, imported: 1, records: 0 };
+        active2 = { id: 'migrated', ...blob.profiles.migrated };
+        return { ok: true, imported: 1, records: 1 };
       },
     },
     onOnboardingStart: () => { onboardStarts++; },
   });
+  assert.equal(imported, null, 'must wait for confirm click');
+  assert.equal(onboardStarts, 0, 'onboarding waits while migrate prompt is open');
+  gConfirm.node('#migrate').emit('click', { target: { closest: (sel) => (sel === '[data-act]' ? { dataset: { act: 'confirm' } } : null) } });
   assert.deepEqual(imported, payload);
+  assert.equal(gConfirm.node('#migrate').hidden, true);
   assert.equal(onboardStarts, 0, 'onboarding should be skipped after migrating an onboarded profile');
-  assert.deepEqual(g.historyReplaced, ['/'], 'migration hash should be scrubbed from the URL');
 });
 
 test('a finished alg line leaves nothing for Enter to repeat', () => {

@@ -38,3 +38,29 @@ export function decodeMigrationHash(hash, { maxBytes = DEFAULT_MAX_BYTES } = {})
     return null;
   }
 }
+
+export function hasSavedProfiles(blob) {
+  if (!blob || typeof blob !== 'object' || !blob.profiles || typeof blob.profiles !== 'object') return false;
+  const list = Object.values(blob.profiles);
+  if (!list.length) return false;
+  if (list.length > 1) return true;
+  const only = list[0];
+  if (!only || typeof only !== 'object') return false;
+  if (Array.isArray(only.records) && only.records.length > 0) return true;
+  if (only.onboarded === true || only.played === true) return true;
+  return typeof only.name === 'string' && only.name.trim() !== '' && only.name.trim() !== 'player';
+}
+
+export function buildMigrationRedirect(rawStored, { targetOrigin = 'https://cube.arackal.org', pathname = '/', search = '', hash = '' } = {}) {
+  const origin = targetOrigin.replace(/\/+$/, '');
+  const plain = origin + (pathname || '/') + (search || '') + (hash || '');
+  const hasRaceRoute = /^\/race(?:\/|$)/.test(pathname) || /[?&]race(?:=|&|$)/.test(search) || (hash.length > 1 && !hash.startsWith(PREFIX));
+  if (hasRaceRoute || typeof rawStored !== 'string' || !rawStored || rawStored.length > 1_500_000) return plain;
+  try {
+    const parsed = JSON.parse(rawStored);
+    if (!hasSavedProfiles(parsed)) return plain;
+    return origin + '/' + encodeMigrationHash(parsed);
+  } catch {
+    return plain;
+  }
+}

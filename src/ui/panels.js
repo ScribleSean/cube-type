@@ -32,7 +32,7 @@ export function createViewPanel({ panel, button, grid, tabs, mirrorRow, hint, ge
   return popover(panel, button, () => { draw(); drawThumbs(canvases); }, draw, onBeforeOpen);
 }
 
-export function createProfilePanel({ panel, button, list, form, input, exportButton, importButton, fileInput, profiles, onChange, onToast, onBeforeOpen }) {
+export function createProfilePanel({ panel, button, list, form, input, exportButton, importButton, copyLinkButton, fileInput, profiles, onChange, onToast, onBeforeOpen, encodeTransfer }) {
   let confirming = null, renaming = null;
 
   function draw() {
@@ -87,6 +87,17 @@ export function createProfilePanel({ panel, button, list, form, input, exportBut
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       if (onToast) onToast('exported profiles');
+    });
+  }
+  if (copyLinkButton && encodeTransfer) {
+    copyLinkButton.addEventListener('click', async () => {
+      const url = location.origin + location.pathname + encodeTransfer(profiles.exportData());
+      try {
+        await navigator.clipboard.writeText(url);
+        if (onToast) onToast('transfer link copied');
+      } catch {
+        if (onToast) onToast('could not copy link');
+      }
     });
   }
   if (importButton && fileInput) {
