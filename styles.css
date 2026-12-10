@@ -80,18 +80,18 @@ header {
 .logo { font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
 .logo span { color: var(--main); }
 .logo .mark { width: 1.2em; height: 1.2em; vertical-align: -.22em; margin-right: .35em; }
-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
-nav button {
+nav { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
+nav button, #btn-profile {
   flex: none; background: none; border: 0; color: var(--sub); font-size: .82rem;
   padding: 6px 9px; border-radius: calc(var(--r) - 2px); cursor: pointer; transition: color .15s;
 }
-nav button:hover { color: var(--text); }
-nav button.on { color: var(--main); }
-:root[data-theme="classic"] nav button { font-size: .75rem; padding-inline: 5px; }
+nav button:hover, #btn-profile:hover { color: var(--text); }
+nav button.on, #btn-profile.on { color: var(--main); }
+:root[data-theme="classic"] :is(nav button, #btn-profile) { font-size: .75rem; padding-inline: 5px; }
 #btn-profile { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 nav .sep { flex: none; width: 1px; background: var(--bg-alt); margin: 4px 6px; }
 body:not(.drill) #btn-drillset, body.drill :is(#btn-words, #btn-layout, #btn-names) { display: none; }
-button:focus-visible, input:focus-visible { outline: 1px solid var(--main); outline-offset: 1px; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 1px solid var(--main); outline-offset: 1px; }
 
 main {
   flex: 1; min-height: 0; width: 100%; max-width: 1000px; overflow-y: auto; scrollbar-width: none;
@@ -260,7 +260,9 @@ footer { flex: none; color: var(--sub); font-size: .7rem; padding: 4px var(--gut
 }
 #pform button { background: var(--bg); border: 0; color: var(--main); border-radius: calc(var(--r) - 2px); padding: 8px 12px; cursor: pointer; }
 
-.plink { margin-top: 10px; background: none; border: 0; color: var(--sub); font-size: .75rem; cursor: pointer; padding: 4px 0; }
+.pbackup { display: flex; gap: 12px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--bg); }
+.plinks { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 2px; }
+.plink { display: inline-flex; align-items: center; min-height: 36px; background: none; border: 0; color: var(--sub); font-size: .75rem; cursor: pointer; padding: 4px 0; text-decoration: none; }
 .plink:hover { color: var(--text); }
 
 .ob { max-width: 620px; }
@@ -324,10 +326,27 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--bg-alt); white-space: n
   nav { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   nav::-webkit-scrollbar { display: none; }
   nav.more { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
-  nav button { font-size: .75rem; padding: 6px 7px; }
+  nav button, #btn-profile { font-size: .75rem; padding: 6px 7px; }
+  #btn-profile { max-width: 8ch; }
 }
 @media (max-height: 500px) and (pointer: coarse) {
   header { padding-top: calc(env(safe-area-inset-top, 0px) + 4px); padding-bottom: 2px; }
+}
+@media (max-height: 760px) {
+  #scr, footer { display: none; }
+  #banner { font-size: .72rem; min-height: 1rem; }
+  #hud { font-size: 1.3rem; min-height: 1.8rem; }
+  #stages { margin: 2px 0 0; }
+  .seg { padding: 3px 8px; }
+  #arena { gap: 4px; margin-top: 2px; }
+  .slot { gap: 3px; }
+  .chip { font-size: .88rem; padding: 12px 8px 4px; }
+  .chip .nota { top: 2px; font-size: .58rem; }
+  .slot.behind::before { font-size: .55rem; }
+  #echo { height: 1.7rem; font-size: 1.2rem; margin-top: 2px; }
+  #extras { margin-top: 4px; gap: 6px; }
+  #extras .chip { padding: 11px 3px 4px; font-size: .78rem; }
+  #stage { min-height: 90px; }
 }
 @media (max-width: 640px) {
   #hud { font-size: 1.25rem; gap: 12px; min-height: 1.8rem; }
@@ -351,21 +370,8 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--bg-alt); white-space: n
   .stat .v { font-size: 2.2rem; }
   .vgrid { gap: 6px; }
 }
-@media (max-height: 760px) {
-  #scr, footer { display: none; }
-  #banner { font-size: .72rem; min-height: 1rem; }
-  #hud { font-size: 1.3rem; min-height: 1.8rem; }
-  #stages { margin: 2px 0 0; }
-  .seg { padding: 3px 8px; }
-  #arena { gap: 4px; margin-top: 2px; }
-  .slot { gap: 3px; }
-  .chip { font-size: .88rem; padding: 12px 8px 4px; }
-  .chip .nota { top: 2px; font-size: .58rem; }
-  .slot.behind::before { font-size: .55rem; }
-  #echo { height: 1.7rem; font-size: 1.2rem; margin-top: 2px; }
-  #extras { margin-top: 4px; gap: 6px; }
-  #extras .chip { padding: 11px 3px 4px; font-size: .78rem; }
-  #stage { min-height: 90px; }
+@media (pointer: coarse) {
+  #pform input, .pname-input { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

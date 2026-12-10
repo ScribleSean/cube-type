@@ -15,6 +15,9 @@ import { createOverlays } from './ui/overlays.js';
 import { createEcho } from './ui/echo.js';
 import { createOnboarding } from './ui/onboarding.js';
 import { keyRoute, isControl, clickReturnsFocus } from './keys.js';
+import { raceRedirectUrl } from './race-route.js';
+import { encodeMigrationHash, decodeMigrationHash } from './migrate.js';
+import { escapeHtml } from './html.js';
 
 const $ = (s) => document.querySelector(s);
 const PHASES = ['cross', 'f2l', 'oll', 'pll', 'done'];
@@ -79,12 +82,39 @@ const viewPanel = createViewPanel({
   panel: $('#viewpanel'), button: $('#btn-view'), grid: $('#vgrid'), tabs: $('#vtabs'), mirrorRow: $('#vmirror'), hint: $('#vhint'),
   getSettings: settings, drawThumbs: (c) => scene.drawThumbs(c),
   onChange: (patch, message) => { for (const k in patch) profiles.setting(k, patch[k]); applyView(); viewPanel.redraw(); hud.toast(message); },
+  onBeforeOpen: () => profilePanel.toggle(false),
 });
 function profileChanged() { shownProfile = profiles.active().id; applyTheme(); drawToggles(); applyView(); newGame(); if (!profiles.active().onboarded) onboarding.start(); }
 const profilePanel = createProfilePanel({
-  panel: $('#profilepanel'), button: $('#btn-profile'), list: $('#plist'), form: $('#pform'), input: $('#pname'), profiles,
-  onChange: profileChanged,
+  panel: $('#profilepanel'), button: $('#btn-profile'), list: $('#plist'), form: $('#pform'), input: $('#pname'),
+  exportButton: $('#btn-export'), importButton: $('#btn-import'), copyLinkButton: $('#btn-copy-link'), fileInput: $('#pfile'),
+  profiles, onChange: profileChanged, onToast: (msg) => hud.toast(msg), encodeTransfer: encodeMigrationHash,
+  onBeforeOpen: () => viewPanel.toggle(false),
 });
+const migrateEl = $('#migrate');
+const migrateBody = $('#migrate-body');
+let pendingMigration = null;
+const migrateOpen = () => !!(migrateEl && !migrateEl.hidden);
+function closeMigration(imported) {
+  pendingMigration = null;
+  if (migrateEl) migrateEl.hidden = true;
+  if (imported) {
+    shownProfile = profiles.active().id;
+    applyTheme(); drawToggles(); applyView(); profilePanel.redraw(); newGame();
+    hud.toast('profiles imported');
+  }
+  if (profiles.active().onboarded) input.focus(); else onboarding.start();
+}
+if (migrateEl) {
+  migrateEl.addEventListener('click', (e) => {
+    const act = e.target.closest?.('[data-act]')?.dataset.act;
+    if (act === 'cancel') return closeMigration(false);
+    if (act === 'confirm' && pendingMigration) {
+      const res = profiles.importData ? profiles.importData(pendingMigration) : { ok: false };
+      return closeMigration(!!res.ok);
+    }
+  });
+}
 const onboarding = createOnboarding({
   root: $('#onboarding'), profiles,
   onSetting: (key) => { if (key === 'theme') applyTheme(); },
@@ -386,7 +416,7 @@ function submit() {
 }
 
 function handleChar(ch) {
-  if (over || locked || overlays.statsOpen || onboarding.open) return;
+  if (over || locked || overlays.statsOpen || onboarding.open || migrateOpen()) return;
   if (ch === ' ') return stream ? streamSpace() : buffer ? submit() : undefined;
   if (ch === '\n') return submit();
   if (!/^[a-z]$/.test(ch)) return;
@@ -439,6 +469,10 @@ function backspace(wholeWord) {
 
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || composing || onboarding.open) return;
+  if (migrateOpen()) {
+    if (e.key === 'Escape') { e.preventDefault(); closeMigration(false); }
+    return;
+  }
   const open = popovers.find((p) => p.open);
   if (e.repeat && ['Enter', 'Escape', 'Tab', ...Object.keys(ARROW_ROTATIONS)].includes(e.key)) {
     const native = isControl(document.activeElement, input) || (open && open.contains(document.activeElement));
@@ -475,8 +509,12 @@ $('nav').addEventListener('click', (e) => {
   if (b && clickReturnsFocus(b, e.detail)) b.blur(); // Not input.focus(): that opens a phone's keyboard.
 });
 document.addEventListener('pointerup', (e) => {
-  if (popovers.some((p) => p.contains(e.target)) || e.target.closest('#stats, #onboarding, button, input')) return;
+  if (popovers.some((p) => p.contains(e.target)) || e.target.closest('#stats, #onboarding, #migrate, button, input, a')) return;
   input.focus();
+});
+window.addEventListener('hashchange', () => {
+  const target = raceRedirectUrl(location.search, location.hash);
+  if (target) location.replace(target);
 });
 
 function setAccent() {
@@ -599,13 +637,36 @@ profiles.onExternalChange(() => {
   if (profiles.active().id !== shownProfile) return profileChanged();
   applyTheme(); drawToggles(); applyView();
 });
+// One-time cross-origin migration handoff (#migrate=<base64url>): scrub hash and ask before importing.
+if (location.hash && location.hash.startsWith('#migrate=')) {
+  const migrated = decodeMigrationHash(location.hash);
+  try { history.replaceState(null, '', (location.pathname || '/') + (location.search || '')); } catch {}
+  const preview = migrated && profiles.previewImport ? profiles.previewImport(migrated) : { ok: false };
+  if (preview.ok && migrateEl && migrateBody) {
+    pendingMigration = migrated;
+    const summary = preview.profiles.map((p) => {
+      const detail = p.existing
+        ? (p.beatsBest ? 'imported separately (beats your stored best)' : p.adds ? `adds ${p.adds} ${p.adds === 1 ? 'run' : 'runs'}` : 'already up to date')
+        : `${p.total} ${p.total === 1 ? 'run' : 'runs'}`;
+      return `<li><b>${escapeHtml(p.name)}</b> · ${detail}</li>`;
+    }).join('');
+    migrateBody.innerHTML = `
+      <h2>import profiles?</h2>
+      <p class="ob-lead">This link carries saved profiles. Existing runs, settings, and personal bests are never overwritten.</p>
+      <ul class="ob-how">${summary}</ul>
+      <div class="ob-nav"><button data-act="cancel">cancel</button><button class="ob-primary" data-act="confirm">import</button></div>`;
+    migrateEl.hidden = false;
+  }
+}
 applyTheme();
 setTimeout(() => document.body.classList.add('ready'), 0); // Theme changes fade; the first paint doesn't.
 drawToggles();
 finesse = createFinesse();
 applyView();
 newGame();
-if (profiles.active().onboarded) input.focus(); else onboarding.start();
+if (!migrateOpen()) {
+  if (profiles.active().onboarded) input.focus(); else onboarding.start();
+}
 
 // Hooks for automated checks in the browser console.
 window.cubeType = {

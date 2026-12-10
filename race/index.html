@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#edeae5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1917" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<title>Cube race</title>
+<meta name="description" content="A live 1v1 Rubik's cube race in your browser: same scramble, first to 3 rounds wins.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cube race">
+<meta property="og:title" content="Cube race">
+<meta property="og:description" content="A live 1v1 Rubik's cube race in your browser: same scramble, first to 3 rounds wins.">
+<meta property="og:url" content="https://cube.arackal.org/race/">
+<meta property="og:image" content="https://cube.arackal.org/race/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Cube race: the start screen, where you start or join a race.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cube race">
+<meta name="twitter:description" content="A live 1v1 Rubik's cube race in your browser: same scramble, first to 3 rounds wins.">
+<meta name="twitter:image" content="https://cube.arackal.org/race/og.png">
+<meta name="twitter:image:alt" content="Cube race: the start screen, where you start or join a race.">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="race.css">
+</head>
+<body data-view="start">
+<p id="conn" class="conn" role="status" hidden></p>
+
+<section data-v="start" class="view narrow">
+  <h1 class="title">Cube race</h1>
+  <input id="name" class="field" maxlength="20" placeholder="Your name" aria-label="Your name" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+  <button id="host" class="btn primary">Start a race</button>
+  <div class="or" aria-hidden="true"><span>or join one</span></div>
+  <div class="row">
+    <input id="code" class="field code" minlength="4" maxlength="8" placeholder="Code" aria-label="Room code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+    <button id="join" class="btn">Join</button>
+  </div>
+  <a class="linkbtn backlink" href="../">cube·type</a>
+</section>
+
+<section data-v="lobby" class="view narrow">
+  <h1 class="title">Cube race</h1>
+  <div class="card codecard">
+    <span class="label">Room code</span>
+    <strong id="room-code" class="roomcode">ABCD</strong>
+  </div>
+  <input id="invite-url" class="field url" readonly aria-label="Invite link">
+  <div class="row even">
+    <button id="copy" class="btn primary">Copy link</button>
+    <button id="share" class="btn">Share</button>
+  </div>
+  <p class="waiting"><i class="dot" aria-hidden="true"></i>Waiting for your opponent…</p>
+  <button id="quit-lobby" class="linkbtn">Cancel</button>
+</section>
+
+<section data-v="race" class="view race">
+  <header class="board">
+    <span id="me-name" class="who me">You</span>
+    <span class="score"><b id="me-score">0</b><i aria-hidden="true">–</i><b id="op-score">0</b></span>
+    <span id="op-name" class="who op">Opponent</span>
+    <span class="meta me"><span id="round">Round 1</span><span class="quiet"> · first to 3</span></span>
+    <span id="pips" class="pips" role="img" aria-label="Rounds so far"><i class="now"></i></span>
+    <span id="op-state" class="meta op state" data-state="joining">Joining</span>
+  </header>
+
+  <div class="scr">
+    <p id="scramble" class="moves"></p>
+    <div id="net" class="net" role="img" aria-label="Scrambled cube"></div>
+  </div>
+
+  <div class="padwrap">
+    <div id="pad" class="pad idle" tabindex="0" role="button" aria-label="Timer. Hold space or press and hold, release to start. Tap first for inspection. Press again to stop.">
+      <div id="time" class="time">0.00</div>
+    </div>
+    <button id="cancel" class="btn cancel" hidden>Cancel</button>
+  </div>
+
+  <section id="result" class="card result" aria-live="polite" hidden>
+    <p id="result-line" class="resultline"></p>
+    <div class="times">
+      <div class="cell"><span id="my-time-label" class="label">You</span><b id="my-time" class="t">–</b></div>
+      <div class="cell"><span id="op-time-label" class="label">Opponent</span><b id="op-time" class="t">–</b></div>
+    </div>
+    <button id="next" class="btn primary">Next scramble</button>
+    <p id="next-wait" class="nextwait" hidden></p>
+  </section>
+  <button id="quit-race" class="linkbtn">Leave the race</button>
+</section>
+
+<section data-v="over" class="view narrow">
+  <h1 class="title">Cube race</h1>
+  <p id="winner" class="winner"></p>
+  <div class="card tablecard">
+    <table class="rounds">
+      <thead><tr><th scope="col">Round</th><th scope="col" id="rounds-me" class="r">You</th><th scope="col" id="rounds-op" class="r">Opponent</th><th scope="col" class="r"><span class="sr">Winner</span></th></tr></thead>
+      <tbody id="rounds"></tbody>
+    </table>
+  </div>
+  <p id="rematch-note" class="nextwait" hidden></p>
+  <div class="row even">
+    <button id="rematch" class="btn primary">Rematch</button>
+    <button id="leave" class="btn">Leave</button>
+  </div>
+</section>
+
+<script src="../vendor/peerjs.min.js"></script>
+<script src="logic.js"></script>
+<script src="race-core.js"></script>
+<script src="race.js"></script>
+</body>
+</html>

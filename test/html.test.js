@@ -26,3 +26,26 @@ test('overlays fit the visible viewport, not the layout viewport', () => {
   assert.match(rule, /height: var\(--app-h, 100dvh\)/);
   assert.doesNotMatch(rule, /inset: 0;/);
 });
+
+test('the profile popover carries a discreet, styled link to the 1v1 race and profile backup controls', () => {
+  const html = readFileSync('index.html', 'utf8');
+  const start = html.indexOf('<div id="profilepanel"');
+  const next = html.indexOf('<div id="onboarding"', start);
+  assert.ok(start !== -1 && next > start, '#profilepanel exists before #onboarding');
+  const panel = html.slice(start, next);
+  assert.match(panel, /<a id="link-race" class="plink" href="race\/">1v1 race<\/a>/);
+  assert.match(panel, /id="btn-export"/);
+  assert.match(panel, /id="btn-import"/);
+  assert.match(panel, /id="pfile"[^>]*type="file"/);
+  const css = readFileSync('styles.css', 'utf8');
+  assert.match(css, /a:focus-visible\s*\{/);
+  assert.match(css, /\.plink\s*\{[^}]*text-decoration:\s*none/);
+  assert.ok(
+    css.indexOf('@media (max-height: 760px) {') < css.indexOf('@media (max-width: 640px) {'),
+    'narrow-phone media query must come after max-height query so compact phone chips are not overridden',
+  );
+  // Profile button stays pinned in <header> outside the horizontally scrolling <nav> so it stays on-screen on phones.
+  const header = html.match(/<header>[\s\S]*?<\/header>/)?.[0] || '';
+  assert.ok(header.indexOf('</nav>') < header.indexOf('id="btn-profile"'), '#btn-profile should sit after </nav> in <header>');
+  assert.ok(readFileSync('package-lock.json', 'utf8').includes('"cube-type"'), 'package-lock.json exists for npm ci');
+});

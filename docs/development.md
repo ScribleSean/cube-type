@@ -1,7 +1,8 @@
 # Development
 
-The game is plain HTML, CSS and ES modules, with no build step and no dependencies. `vendor/three.min.js`
+The game is plain HTML, CSS and ES modules, with no build step and no npm dependencies. `vendor/three.min.js`
 is three.js r128 (MIT), copied from cdnjs. Its sha512 matches the SRI hash that cdnjs publishes.
+`vendor/peerjs.min.js` is PeerJS 1.5.5 (MIT, license in `vendor/peerjs-LICENSE`), copied from jsDelivr/cdnjs with its trailing `sourceMappingURL` comment removed, used only by the 1v1 race at `/race/`.
 
 ## Run
 
@@ -31,16 +32,20 @@ intro, overlays and word line with stubbed DOM objects.
 | `src/typing.js` | The typing rules every mode shares: letters are kept, errors count once |
 | `src/finesse.js` | Wasted-turn counter ([details](finesse.md)) |
 | `src/stats.js` | Best, ao5, ao12, means |
-| `src/profiles.js` | Profiles, settings and history in localStorage; parses what it loads |
+| `src/profiles.js` | Profiles, settings, history, and JSON export/import in localStorage; parses what it loads |
+| `src/migrate.js` | Encodes/decodes one-time `#migrate=` profile transfer payloads |
+| `old-origin/index.html`, `old-origin/404.html` | Identical redirect pages for `cube-type.arackal.org` after cutover (`404.html` ensures every deep path such as `/race/#CODE` forwards on GitHub Pages); forward saved `localStorage` profiles to `https://cube.arackal.org/#migrate=...` |
 | `src/html.js` | The one HTML escaper (`escapeHtml`) |
 | `src/storage.js` | localStorage reads and writes that catch errors |
 | `src/keys.js` | Where a key press goes: the game, the menu bar or the browser |
 | `src/brand.js` | Logo marks and the favicon (`?logo=cube`, `caret` or `turn` previews one) |
+| `src/race-route.js` | Routes `?race` and legacy `#CODE` invite links to `race/` |
 | `src/drill.js` | Drill move picker |
 | `src/sound.js` | Synthesized sounds |
 | `src/scene.js` | three.js cube, animation, arrows, cameras, swipes |
 | `src/ui/*.js` | Board, word stream, typed-word echo, HUD, panels, overlays, intro |
 | `src/game.js` | Modes, typing and flow; the entry point |
+| `race/` | Standalone 1v1 cube race (`/race/`): same scramble, live WebRTC timer race, first to 3 wins |
 
 The logic modules (`cube`, `picker`, `finesse`, `stats`, `typing`) don't touch the DOM, so they run under Node.
 
@@ -59,6 +64,10 @@ The player frame handles camera views. If you look from the back-right, the face
 world R, so the game calls it F. `toWorld(move, k)` translates a move, where `k` is the number of
 quarter turns about the vertical axis. A test checks that a translated move equals turning the whole
 cube, making the move and turning back.
+
+## 1v1 race network
+
+Solo cube·type makes no network requests beyond Google Fonts. The optional 1v1 race at `/race/` links two browsers directly over WebRTC (PeerJS). PeerJS's public broker is used to find the other player by room code, and Google's STUN server to find each browser's public address. When a direct link can't be made, the link may be relayed through Cloudflare's TURN service (`country-race-turn.scriblesean.workers.dev`). Times, scores and display names go only between the two browsers; saved names and room state stay in the browser's localStorage.
 
 ## Deploy
 

@@ -9,8 +9,8 @@
 <meta property="og:site_name" content="Cube Type">
 <meta property="og:title" content="Cube Type">
 <meta property="og:description" content="Solve a Rubik's cube by typing words, one word per turn, in your browser.">
-<meta property="og:url" content="https://cube-type.arackal.org/">
-<meta property="og:image" content="https://cube-type.arackal.org/og.png">
+<meta property="og:url" content="https://cube.arackal.org/">
+<meta property="og:image" content="https://cube.arackal.org/og.png?v=2">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -18,7 +18,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Cube Type">
 <meta name="twitter:description" content="Solve a Rubik's cube by typing words, one word per turn, in your browser.">
-<meta name="twitter:image" content="https://cube-type.arackal.org/og.png">
+<meta name="twitter:image" content="https://cube.arackal.org/og.png?v=2">
 <meta name="twitter:image:alt" content="Cube Type: a Rubik's cube to solve by typing words.">
 <meta name="theme-color" content="#2b2d31">
 <link rel="icon" href="favicon.ico" sizes="32x32">
@@ -26,6 +26,32 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="site.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Cube Type">
+<script id="race-route">
+// Redirect ?race links and old cube.arackal.org/#CODE invites before loading the typing app.
+(function () {
+  function parseCode(raw) {
+    var s = String(raw || '');
+    try { s = decodeURIComponent(s); } catch {}
+    s = s.trim();
+    if (!/^[A-Za-z0-9-]+$/.test(s)) return '';
+    var c = s.replace(/-/g, '').toUpperCase();
+    return c.length >= 4 && c.length <= 8 ? c : '';
+  }
+  var hashCode = parseCode(location.hash.slice(1));
+  var p = new URLSearchParams(location.search);
+  var target = null;
+  if (p.has('race')) {
+    var v = (p.get('race') || '').trim(), low = v.toLowerCase();
+    if (low !== '0' && low !== 'false') {
+      var code = (low === '' || low === '1' || low === 'true') ? hashCode : (parseCode(v) || hashCode);
+      target = code ? 'race/#' + code : 'race/';
+    }
+  } else if (hashCode) {
+    target = 'race/#' + hashCode;
+  }
+  if (target) location.replace(target);
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500;700&family=Inter:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&family=Lexend:wght@400;500;700&family=Nunito:wght@400;600;800&family=Roboto+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
@@ -55,8 +81,8 @@ catch { document.documentElement.dataset.theme = 'soft'; }
     <button id="btn-sound">sound on</button>
     <div class="sep"></div>
     <button id="btn-stats">stats</button>
-    <button id="btn-profile" aria-expanded="false" title="profiles">player</button>
   </nav>
+  <button id="btn-profile" aria-expanded="false" title="profiles">player</button>
 </header>
 
 <main>
@@ -110,10 +136,20 @@ catch { document.documentElement.dataset.theme = 'soft'; }
   <div class="vtitle">profiles · saved in this browser</div>
   <div id="plist"></div>
   <form id="pform"><input id="pname" maxlength="20" placeholder="new profile name" aria-label="new profile name"><button>add</button></form>
-  <button id="btn-intro" class="plink">replay the intro</button>
+  <div class="pbackup">
+    <button id="btn-export" class="plink" type="button">export json</button>
+    <button id="btn-import" class="plink" type="button">import json</button>
+    <button id="btn-copy-link" class="plink" type="button">copy link</button>
+    <input id="pfile" type="file" accept="application/json,.json" hidden>
+  </div>
+  <div class="plinks">
+    <button id="btn-intro" class="plink">replay the intro</button>
+    <a id="link-race" class="plink" href="race/">1v1 race</a>
+  </div>
 </div>
 
 <div id="onboarding" class="overlay" hidden><div class="sheet ob"></div></div>
+<div id="migrate" class="overlay" hidden><div class="sheet ob" id="migrate-body"></div></div>
 <div id="results" class="overlay" hidden><div class="sheet" id="res"></div></div>
 <div id="stats" class="overlay" hidden><div class="sheet" id="stats-body"></div></div>
 

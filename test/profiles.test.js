@@ -139,3 +139,148 @@ test('another tab saving does not wipe runs a failed save left only in memory', 
     assert.deepEqual(profiles.active().records.map((r) => r.time), [30], 'the other tab\'s copy replaced the unsaved run');
   } finally { delete globalThis.addEventListener; }
 });
+
+test('exportData and importData transfer profiles onto a fresh origin without leaving a blank player profile', async () => {
+  const source = await loadWith({
+    active: 'old1',
+    profiles: {
+      old1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        settings: { theme: 'frost', sound: false },
+        records: [{ ...run(18.5), at: 1000 }],
+      },
+    },
+  });
+  const exported = source.exportData();
+  assert.equal(exported.version, 1);
+
+  // Fresh origin with untouched default player profile
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const { profiles: target } = await import(`../src/profiles.js?case=${n++}`);
+  assert.equal(target.active().name, 'player');
+  assert.equal(target.active().onboarded, false);
+
+  const res = target.importData(exported);
+  assert.equal(res.ok, true);
+  assert.equal(res.imported, 1);
+  assert.equal(target.list().length, 1, 'untouched default player profile should be replaced');
+  assert.equal(target.active().name, 'alex');
+  assert.equal(target.active().onboarded, true);
+  assert.equal(target.active().settings.theme, 'frost');
+  assert.equal(target.active().settings.sound, false);
+  assert.deepEqual(target.active().records.map((r) => r.time), [18.5]);
+});
+
+test('importData merges non-destructively with existing profiles, deduplicates records, and rejects invalid/prototype payloads', async () => {
+  const target = await loadWith({
+    active: 'p1',
+    profiles: {
+      p1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        records: [{ ...run(20), at: 1000 }, { ...run(22), at: 2000 }],
+      },
+    },
+  });
+
+  // Invalid payloads fail cleanly without corrupting existing data
+  assert.equal(target.importData(null).ok, false);
+  assert.equal(target.importData({ active: '__proto__', profiles: { __proto__: { name: 'evil' } } }).ok, false);
+  assert.equal(target.active().records.length, 2);
+
+  // Merging overlapping profile id deduplicates matching records, sorts chronologically, and adds new profiles
+  const res = target.importData({
+    active: 'p2',
+    profiles: {
+      p1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        records: [{ ...run(25), at: 500 }, { ...run(20), at: 1000 }, { ...run(21), at: 3000 }],
+      },
+      p2: {
+        name: 'sam',
+        created: 200,
+        onboarded: true,
+        records: [{ ...run(15), at: 4000 }],
+      },
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(target.list().length, 2);
+  const p1 = target.list().find((p) => p.id === 'p1');
+  assert.deepEqual(p1.records.map((r) => r.time), [25, 20, 22, 21]);
+  assert.equal(target.active().id, 'p1', 'merging into an existing account must not switch active profile');
+});
+
+test('parseRecord and importData reject impossible runs, never overwrite an existing slot, and keep best-beating imports separate', async () => {
+  const target = await loadWith({
+    active: 'p1',
+    profiles: {
+      p1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        settings: { theme: 'frost' },
+        records: [{ ...run(14.5), at: 1000 }, { ...run(41.2), at: 2000 }],
+      },
+    },
+  });
+
+  // 1. Impossible runs (0.01s sprint, 0-turn sprint, 60 turns in 2s, absurd WPM) and any same-slot replacement (even faster!) must never replace existing runs
+  const res = target.importData({
+    active: 'p1',
+    profiles: {
+      p1: {
+        name: 'spoofed',
+        created: 100,
+        onboarded: true,
+        settings: { theme: 'arcade' },
+        records: [
+          { mode: 'sprint', time: 0.01, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 5000 },
+          { mode: 'sprint', time: 20, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 0, at: 5001 },
+          { mode: 'sprint', time: 2, wpm: 399, acc: 1, finesse: 1, faults: 0, turns: 60, at: 5003 },
+          { mode: 'sprint', time: 20, wpm: 999, acc: 1, finesse: 1, faults: 0, turns: 20, at: 5002 },
+          { mode: 'sprint', time: 25, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 1000 }, // worse in existing slot
+          { mode: 'sprint', time: 5, wpm: 60, acc: 1, finesse: 1, faults: 0, turns: 20, at: 2000 },  // "better" in existing slot (41.2s)
+        ],
+      },
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(target.active().name, 'alex', 'existing profile name must not be overwritten');
+  assert.equal(target.active().settings.theme, 'frost', 'existing profile settings must not be overwritten');
+  assert.deepEqual(target.active().records.map((r) => r.time), [14.5, 41.2], 'existing slots must never be replaced by worse or faster incoming runs');
+
+  // 2. Plausible incoming run for existing id that beats stored best (14.5s -> 10.0s) is flagged in preview and imported into a separate profile
+  const beatsBestPayload = {
+    active: 'p1',
+    profiles: {
+      p1: {
+        name: 'attacker-name',
+        created: 100,
+        onboarded: true,
+        records: [{ mode: 'sprint', time: 10.0, wpm: 80, acc: 0.99, finesse: 0.95, faults: 0, turns: 40, at: 9000 }],
+      },
+    },
+  };
+  const previewBeat = target.previewImport(beatsBestPayload);
+  assert.equal(previewBeat.ok, true);
+  assert.equal(previewBeat.profiles[0].name, 'alex', 'preview must show existing profile name, not link name');
+  assert.equal(previewBeat.profiles[0].existing, true);
+  assert.equal(previewBeat.profiles[0].beatsBest, true, 'preview must flag run beating stored best');
+  assert.equal(target.list().length, 1, 'previewImport must not mutate profiles');
+
+  const resBeat = target.importData(beatsBestPayload);
+  assert.equal(resBeat.ok, true);
+  assert.equal(resBeat.separated, 1);
+  assert.deepEqual(target.active().records.map((r) => r.time), [14.5, 41.2], 'existing profile best must stay untouched');
+  assert.equal(target.list().length, 2, 'best-beating import should be stored as a separate profile');
+  const sep = target.list().find((p) => p.id !== 'p1');
+  assert.match(sep.name, /imported/i);
+  assert.deepEqual(sep.records.map((r) => r.time), [10.0]);
+});
