@@ -290,7 +290,7 @@ test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race
     })()`);
     assert.deepEqual(pastedState, { value: 'K7M2P9Q8', joinPrimary: true });
 
-    // 4. Match-over layout check at 390px (rematch button stays 1 line) and 320px (no horizontal overflow with 20-char names)
+    // 4. Match-over layout check at 390px, 320px, and 1440px: "Round" heading never truncates, rematch stays 1 line, no overflow
     await browser.evalJs(`(() => {
       document.body.dataset.view = 'over';
       document.getElementById('winner').textContent = 'WWWWWWWWWWWWWWWWWWWW wins 3–2';
@@ -301,17 +301,29 @@ test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race
       document.getElementById('rematch-note').textContent = 'WWWWWWWWWWWWWWWWWWWW wants a rematch';
       document.getElementById('rematch-note').hidden = false;
     })()`);
-    const layout390 = await browser.evalJs(`({
-      rematchH: Math.round(document.getElementById('rematch').getBoundingClientRect().height),
-      leaveH: Math.round(document.getElementById('leave').getBoundingClientRect().height),
-      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    })`);
+    const checkSummary = () => browser.evalJs(`(() => {
+      const th1 = document.querySelector('.rounds th:nth-child(1)');
+      return {
+        rematchH: Math.round(document.getElementById('rematch').getBoundingClientRect().height),
+        leaveH: Math.round(document.getElementById('leave').getBoundingClientRect().height),
+        roundTruncated: th1.scrollWidth > th1.clientWidth,
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      };
+    })()`);
+    const layout390 = await checkSummary();
     assert.equal(layout390.rematchH, layout390.leaveH, 'rematch button must not wrap taller than leave at 390px');
+    assert.equal(layout390.roundTruncated, false, '"Round" heading must not truncate at 390px');
     assert.equal(layout390.overflow, false, 'no horizontal overflow at 390px');
 
     await browser.setViewport(320, 568, true);
-    const overflow320 = await browser.evalJs(`document.documentElement.scrollWidth > document.documentElement.clientWidth`);
-    assert.equal(overflow320, false, 'no horizontal overflow at 320px with 20-char names');
+    const layout320 = await checkSummary();
+    assert.equal(layout320.roundTruncated, false, '"Round" heading must not truncate at 320px');
+    assert.equal(layout320.overflow, false, 'no horizontal overflow at 320px with 20-char names');
+
+    await browser.setViewport(1440, 900, false);
+    const layout1440 = await checkSummary();
+    assert.equal(layout1440.roundTruncated, false, '"Round" heading must not truncate at 1440px');
+    assert.equal(layout1440.overflow, false, 'no horizontal overflow at 1440px');
 
     // 5. Back link returns to Cube Type
     await browser.setViewport(390, 844, true);

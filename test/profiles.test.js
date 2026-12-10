@@ -200,7 +200,7 @@ test('importData merges non-destructively with existing profiles, deduplicates r
         name: 'alex',
         created: 100,
         onboarded: true,
-        records: [{ ...run(19), at: 500 }, { ...run(20), at: 1000 }, { ...run(17), at: 3000 }],
+        records: [{ ...run(25), at: 500 }, { ...run(20), at: 1000 }, { ...run(21), at: 3000 }],
       },
       p2: {
         name: 'sam',
@@ -213,11 +213,11 @@ test('importData merges non-destructively with existing profiles, deduplicates r
   assert.equal(res.ok, true);
   assert.equal(target.list().length, 2);
   const p1 = target.list().find((p) => p.id === 'p1');
-  assert.deepEqual(p1.records.map((r) => r.time), [19, 20, 22, 17]);
+  assert.deepEqual(p1.records.map((r) => r.time), [25, 20, 22, 21]);
   assert.equal(target.active().id, 'p1', 'merging into an existing account must not switch active profile');
 });
 
-test('parseRecord and importData reject impossible fake records (e.g. 0.01 s sprint) and never overwrite a better record', async () => {
+test('parseRecord and importData reject impossible runs, never overwrite an existing slot, and keep best-beating imports separate', async () => {
   const target = await loadWith({
     active: 'p1',
     profiles: {
@@ -226,12 +226,12 @@ test('parseRecord and importData reject impossible fake records (e.g. 0.01 s spr
         created: 100,
         onboarded: true,
         settings: { theme: 'frost' },
-        records: [{ ...run(14.5), at: 1000 }],
+        records: [{ ...run(14.5), at: 1000 }, { ...run(41.2), at: 2000 }],
       },
     },
   });
 
-  // Fake 0.01 s sprint, 0-turn sprint, absurd WPM, and worse duplicate at same timestamp
+  // 1. Impossible runs (0.01s sprint, 0-turn sprint, 60 turns in 2s, absurd WPM) and any same-slot replacement (even faster!) must never replace existing runs
   const res = target.importData({
     active: 'p1',
     profiles: {
@@ -243,8 +243,10 @@ test('parseRecord and importData reject impossible fake records (e.g. 0.01 s spr
         records: [
           { mode: 'sprint', time: 0.01, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 5000 },
           { mode: 'sprint', time: 20, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 0, at: 5001 },
+          { mode: 'sprint', time: 2, wpm: 399, acc: 1, finesse: 1, faults: 0, turns: 60, at: 5003 },
           { mode: 'sprint', time: 20, wpm: 999, acc: 1, finesse: 1, faults: 0, turns: 20, at: 5002 },
-          { mode: 'sprint', time: 25, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 1000 }, // worse record at same timestamp
+          { mode: 'sprint', time: 25, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 1000 }, // worse in existing slot
+          { mode: 'sprint', time: 5, wpm: 60, acc: 1, finesse: 1, faults: 0, turns: 20, at: 2000 },  // "better" in existing slot (41.2s)
         ],
       },
     },
@@ -252,22 +254,33 @@ test('parseRecord and importData reject impossible fake records (e.g. 0.01 s spr
   assert.equal(res.ok, true);
   assert.equal(target.active().name, 'alex', 'existing profile name must not be overwritten');
   assert.equal(target.active().settings.theme, 'frost', 'existing profile settings must not be overwritten');
-  assert.deepEqual(target.active().records.map((r) => r.time), [14.5], 'fake 0.01s and worse duplicate must not replace 14.5s');
+  assert.deepEqual(target.active().records.map((r) => r.time), [14.5, 41.2], 'existing slots must never be replaced by worse or faster incoming runs');
 
-  // Preview reports only valid records without mutating state
-  const preview = target.previewImport({
-    active: 'p2',
+  // 2. Plausible incoming run for existing id that beats stored best (14.5s -> 10.0s) is flagged in preview and imported into a separate profile
+  const beatsBestPayload = {
+    active: 'p1',
     profiles: {
-      p2: {
-        name: 'sam',
-        records: [
-          { mode: 'sprint', time: 0.01, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 9000 },
-          { mode: 'sprint', time: 18, wpm: 55, acc: 0.98, finesse: 0.9, faults: 1, turns: 40, at: 9001 },
-        ],
+      p1: {
+        name: 'attacker-name',
+        created: 100,
+        onboarded: true,
+        records: [{ mode: 'sprint', time: 10.0, wpm: 80, acc: 0.99, finesse: 0.95, faults: 0, turns: 40, at: 9000 }],
       },
     },
-  });
-  assert.equal(preview.ok, true);
-  assert.equal(preview.totalRecords, 1);
+  };
+  const previewBeat = target.previewImport(beatsBestPayload);
+  assert.equal(previewBeat.ok, true);
+  assert.equal(previewBeat.profiles[0].name, 'alex', 'preview must show existing profile name, not link name');
+  assert.equal(previewBeat.profiles[0].existing, true);
+  assert.equal(previewBeat.profiles[0].beatsBest, true, 'preview must flag run beating stored best');
   assert.equal(target.list().length, 1, 'previewImport must not mutate profiles');
+
+  const resBeat = target.importData(beatsBestPayload);
+  assert.equal(resBeat.ok, true);
+  assert.equal(resBeat.separated, 1);
+  assert.deepEqual(target.active().records.map((r) => r.time), [14.5, 41.2], 'existing profile best must stay untouched');
+  assert.equal(target.list().length, 2, 'best-beating import should be stored as a separate profile');
+  const sep = target.list().find((p) => p.id !== 'p1');
+  assert.match(sep.name, /imported/i);
+  assert.deepEqual(sep.records.map((r) => r.time), [10.0]);
 });

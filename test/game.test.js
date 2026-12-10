@@ -206,6 +206,7 @@ test('startup #migrate hash asks before importing: cancel leaves profiles untouc
   });
   assert.equal(imported, null, 'opening #migrate link must not import before user confirms');
   assert.equal(gCancel.node('#migrate').hidden, false, 'confirmation overlay must be shown');
+  assert.match(gCancel.node('#migrate-body').innerHTML, /Existing runs, settings, and personal bests are never overwritten/);
   assert.deepEqual(gCancel.historyReplaced, ['/'], 'migration hash should be scrubbed from the URL');
   gCancel.node('#migrate').emit('click', { target: { closest: (sel) => (sel === '[data-act]' ? { dataset: { act: 'cancel' } } : null) } });
   assert.equal(gCancel.node('#migrate').hidden, true);

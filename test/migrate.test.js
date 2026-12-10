@@ -86,4 +86,9 @@ test('buildMigrationRedirect and old-origin/index.html forward saved profiles wi
   assert.deepEqual(decodeMigrationHash('#' + migratedDest.split('#')[1]), saved);
   assert.equal(runOldOrigin(JSON.stringify(blank)), 'https://cube.arackal.org/');
   assert.equal(runOldOrigin(null, { hash: '#ABCD5' }), 'https://cube.arackal.org/#ABCD5');
+
+  // 404.html carries the exact same page so GitHub Pages forwards deep paths like /race/#ABCD5
+  const html404 = readFileSync(new URL('../old-origin/404.html', import.meta.url), 'utf8');
+  assert.equal(html404, html, 'old-origin/404.html must match old-origin/index.html byte-for-byte');
+  assert.equal(runOldOrigin(JSON.stringify(saved), { pathname: '/race/', hash: '#ABCD5' }), 'https://cube.arackal.org/race/#ABCD5');
 });

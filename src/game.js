@@ -644,10 +644,15 @@ if (location.hash && location.hash.startsWith('#migrate=')) {
   const preview = migrated && profiles.previewImport ? profiles.previewImport(migrated) : { ok: false };
   if (preview.ok && migrateEl && migrateBody) {
     pendingMigration = migrated;
-    const summary = preview.profiles.map((p) => `<li><b>${escapeHtml(p.name)}</b> · ${p.total} ${p.total === 1 ? 'run' : 'runs'}</li>`).join('');
+    const summary = preview.profiles.map((p) => {
+      const detail = p.existing
+        ? (p.beatsBest ? 'imported separately (beats your stored best)' : p.adds ? `adds ${p.adds} ${p.adds === 1 ? 'run' : 'runs'}` : 'already up to date')
+        : `${p.total} ${p.total === 1 ? 'run' : 'runs'}`;
+      return `<li><b>${escapeHtml(p.name)}</b> · ${detail}</li>`;
+    }).join('');
     migrateBody.innerHTML = `
       <h2>import profiles?</h2>
-      <p class="ob-lead">This link carries saved profiles. Existing profiles keep their settings and best records.</p>
+      <p class="ob-lead">This link carries saved profiles. Existing runs, settings, and personal bests are never overwritten.</p>
       <ul class="ob-how">${summary}</ul>
       <div class="ob-nav"><button data-act="cancel">cancel</button><button class="ob-primary" data-act="confirm">import</button></div>`;
     migrateEl.hidden = false;
