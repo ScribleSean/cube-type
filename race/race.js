@@ -83,9 +83,19 @@
   // ---------- state ----------
   let code = "", isHost = false, m = null;   // m: the match, as the host last had it
   let peer = null, conn = null, heard = 0, dialAt = 0, beat = 0, hb = 0;
-  let opLive = "", opHeard = 0;              // the opponent's timer state, and when their link was last heard
+  let opLive = "", opHeard = 0, peerLeft = false; // the opponent's timer state, last heard time, and deliberate leave flag
   let pending = null;                        // guest: my solve not yet confirmed by the host
   let myLive = "ready";
+
+  // PeerJS reads data.__peerData without a null check; guard DataConnection message handling against null/corrupt frames.
+  function guardConn(c) {
+    if (!c || typeof c._handleDataMessage !== "function" || c._guarded) return;
+    const orig = c._handleDataMessage.bind(c);
+    c._guarded = true;
+    c._handleDataMessage = function (ev) {
+      try { return orig(ev); } catch { return; }
+    };
+  }
 
   // ---------- connection status ----------
   function status(t) { $("conn").textContent = t || ""; $("conn").hidden = !t; }
@@ -104,6 +114,7 @@
     const p = peer = new window.Peer(PREFIX + code, { debug: 0, config: ICE });
     peer.on("open", () => status(""));
     peer.on("connection", (c) => {
+      guardConn(c);
       c.on("data", (d) => onGuest(c, d));
       c.on("close", () => { if (c === conn) dropped(); });
       c.on("error", () => { if (c === conn) dropped(); });
@@ -123,7 +134,7 @@
       const next = ok ? R.join(m, d.uid, d.name) : null;
       if (!next) { try { c.send({ t: "full" }); } catch {} setTimeout(() => c.close(), 500); return; }
       const prev = conn;
-      conn = c; heard = opHeard = Date.now(); opLive = "";
+      conn = c; heard = opHeard = Date.now(); opLive = ""; peerLeft = false;
       if (prev) try { prev.close(); } catch {}
       if (!seat) store.set(seatKey(code), { uid: d.uid, key: d.key });
       m = next; hostSave(); status(""); sendState(); render();
@@ -131,6 +142,14 @@
     }
     heard = opHeard = Date.now();
     const op = m.players[1];
+    if (d.t === "leave") {
+      peerLeft = true;
+      const old = conn; conn = null; opLive = "away";
+      try { old && old.close(); } catch {}
+      status(opName() + " left the race. They can rejoin with the same link.");
+      render();
+      return;
+    }
     if (d.t === "solve") { if (d.game === m.game) hostApply(R.solve(m, op, d.round, d.ms, d.pen)); }
     else if (d.t === "ready") hostApply(R.ready(m, op, d.round));
     else if (d.t === "rematch") { if (d.game === m.game) hostApply(R.rematch(m, op)); }
@@ -150,13 +169,14 @@
     });
   }
   function dial() {
-    if (!peer || !peer.open || (conn && conn.open) || Date.now() - dialAt < DIAL_MS) return;
+    if (peerLeft || !peer || !peer.open || (conn && conn.open) || Date.now() - dialAt < DIAL_MS) return;
     dialAt = Date.now();
     const c = peer.connect(PREFIX + code, { reliable: true });
     if (!c) return;
+    guardConn(c);
     c.on("open", () => {
       const prev = conn;
-      conn = c; heard = opHeard = Date.now(); status("");
+      conn = c; heard = opHeard = Date.now(); peerLeft = false; status("");
       if (prev && prev !== c) try { prev.close(); } catch {}
       c.send({ t: "hello", uid: me, key: secretFor(code), name: myName() });
       if (pending) c.send(pending);
@@ -171,6 +191,14 @@
     heard = opHeard = Date.now();
     if (!d || typeof d !== "object") return;
     if (d.t === "full") { conn = null; stop(); status("This race already has two players."); render(); return; }
+    if (d.t === "leave") {
+      peerLeft = true;
+      const old = conn; conn = null; opLive = "away";
+      try { old && old.close(); } catch {}
+      status(opName() + " left the race.");
+      render();
+      return;
+    }
     if (d.t !== "state") return;
     const next = R.clean(d.m);
     if (!next || next.players[1] !== me) return;
@@ -214,12 +242,12 @@
   function start(c, host) {
     stop();
     shown = { r: 0, g: 0 };
-    code = c; isHost = host; m = null; conn = null; asked = null; opLive = "";
+    code = c; isHost = host; m = null; conn = null; asked = null; opLive = ""; peerLeft = false;
     pending = host ? null : store.get("sbr:pending:" + c, null);
     if (location.hash.slice(1) !== code) history.replaceState(null, "", "#" + code);
     if (!window.Peer) { status("Couldn't load the race. Check the connection and reload."); return; }
     if (!host) status("Connecting…");
-    prepareRelay().then(() => { if (code !== c || peer) return; host ? openHost() : openGuest(); render(); });
+    prepareRelay().then(() => { if (code !== c || isHost !== host || peer) return; host ? openHost() : openGuest(); render(); });
     beat = Date.now(); clearInterval(hb); hb = setInterval(heartbeat, PING_MS);
     render();
   }
@@ -253,22 +281,52 @@
   const overSettled = () => Date.now() - overAt > 500;
   function parseJoinCode(raw) {
     const s = String(raw || "").trim();
-    if (!s.includes("#") && s.includes("://")) return "";
-    const part = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
-    const c = normCode(part);
-    return c.length >= 4 ? c : "";
+    if (!s) return "";
+    if (s.includes("#")) {
+      const after = s.slice(s.lastIndexOf("#") + 1).trim();
+      const m = after.match(/^([A-Za-z0-9-]+)/);
+      const c = m ? normCode(m[1]) : "";
+      return c.length >= 4 && c.length <= 8 ? c : "";
+    }
+    const q = s.match(/[?&]race=([A-Za-z0-9-]+)(?:[^A-Za-z0-9-]|$)/i);
+    if (q) {
+      const c = normCode(q[1]);
+      return c.length >= 4 && c.length <= 8 ? c : "";
+    }
+    if (/[./:]/.test(s)) return "";
+    const m = s.match(/^([A-Za-z0-9-]+)$/);
+    const c = m ? normCode(m[1]) : "";
+    return c.length >= 4 && c.length <= 8 ? c : "";
+  }
+  function syncStartPrimary() {
+    const hasCode = !!parseJoinCode($("code").value);
+    $("join").classList.toggle("primary", hasCode);
+    $("host").classList.toggle("primary", !hasCode);
   }
   $("next").onclick = () => { if (!settled()) return; if (m) act({ t: "ready", round: m.round }, (x) => R.ready(x, me, x.round)); };
   $("rematch").onclick = () => { if (!overSettled()) return; if (m) act({ t: "rematch", game: m.game }, (x) => R.rematch(x, me)); };
-  $("quit-lobby").onclick = $("quit-race").onclick = $("leave").onclick = (e) => { if (e.target.id === "quit-race" && !settled()) return; if (e.target.id === "leave" && !overSettled()) return; if (isHost) { store.del(hostKey(code)); store.del(seatKey(code)); } stop(); code = ""; m = null; history.replaceState(null, "", location.pathname); status(""); render(); };
-  $("host").onclick = () => { saveName(); const c = L.newRoom(); store.del(seatKey(c)); start(c, true); };
-  $("join").onclick = () => { const c = parseJoinCode($("code").value); if (!c) { $("code").focus(); return; } saveName(); start(c, !!store.get(hostKey(c), null)); };
+  $("quit-lobby").onclick = $("quit-race").onclick = $("leave").onclick = (e) => {
+    if (e.target.id === "quit-race" && !settled()) return;
+    if (e.target.id === "leave" && !overSettled()) return;
+    const leaving = conn;
+    conn = null;
+    if (leaving && leaving.open) try { leaving.send({ t: "leave" }); } catch {}
+    if (isHost) { store.del(hostKey(code)); store.del(seatKey(code)); }
+    stop();
+    if (leaving) try { leaving.close(); } catch {}
+    code = ""; m = null; history.replaceState(null, "", location.pathname); status(""); render();
+  };
+  $("host").onclick = () => { saveName(); status(""); const c = L.newRoom(); store.del(seatKey(c)); start(c, true); };
+  $("join").onclick = () => { const c = parseJoinCode($("code").value); if (!c) { status("Enter a 4–8 letter room code."); $("code").focus(); return; } saveName(); status(""); start(c, !!store.get(hostKey(c), null)); };
+  $("code").addEventListener("input", () => { status(""); syncStartPrimary(); });
   $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("join").click(); });
   $("code").addEventListener("paste", (e) => {
     const c = parseJoinCode(e.clipboardData && e.clipboardData.getData("text"));
     if (!c) return;
     e.preventDefault();
     $("code").value = c;
+    status("");
+    syncStartPrimary();
   });
   $("name").addEventListener("keydown", (e) => { if (e.key === "Enter" && parseJoinCode($("code").value)) $("join").click(); });
   function saveName() { store.set("sb:name", myName()); }
@@ -297,7 +355,7 @@
     const v = view();
     if (v === "over" && prevView !== "over") overAt = Date.now();
     document.body.dataset.view = v;
-    if (v === "start") { if (code && !isHost) $("code").value = code; return; }
+    if (v === "start") { if (code && !isHost) $("code").value = code; syncStartPrimary(); return; }
     if (v === "lobby") { $("room-code").textContent = code; $("invite-url").value = inviteUrl(); return; }
     const op = opUid(), sc = R.score(m), r = m.round;
     $("me-name").textContent = m.names[me] || "You";
@@ -366,7 +424,10 @@
     }
     const want = !!m.rematch[me] || !!(asked && asked.t === "rematch" && asked.game === m.game);
     $("rematch").disabled = want;
-    $("rematch").textContent = want ? "Waiting for " + opName() : m.rematch[op] ? opName() + " wants a rematch" : "Rematch";
+    $("rematch").textContent = want ? "Waiting…" : m.rematch[op] ? "Accept rematch" : "Rematch";
+    const note = want ? "Waiting for " + opName() : m.rematch[op] ? opName() + " wants a rematch" : "";
+    $("rematch-note").textContent = note;
+    $("rematch-note").hidden = !note;
   }
 
   // ---------- timer (the machine is in logic.js) ----------

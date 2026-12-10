@@ -44,7 +44,7 @@ const ELEMENT_IDS = [
   'scramble', 'net', 'pad', 'time', 'cancel',
   'result', 'result-line', 'my-time-label', 'my-time', 'op-time-label', 'op-time',
   'next', 'next-wait', 'quit-race',
-  'winner', 'rounds-me', 'rounds-op', 'rounds', 'rematch', 'leave',
+  'winner', 'rounds-me', 'rounds-op', 'rounds', 'rematch-note', 'rematch', 'leave',
 ];
 
 function createStorage(initial = {}, { blocked = false } = {}) {
@@ -234,7 +234,19 @@ function createElement(id = '', tag = 'div', doc) {
     set textContent(v) { this._textContent = v == null ? '' : String(v); },
     hidden: false,
     disabled: false,
-    className: '',
+    _classes: new Set(id === 'host' ? ['btn', 'primary'] : id === 'join' ? ['btn'] : []),
+    get className() { return [...this._classes].join(' '); },
+    set className(v) { this._classes = new Set(String(v || '').split(/\s+/).filter(Boolean)); },
+    classList: {
+      toggle(c, force) {
+        const on = force === undefined ? !el._classes.has(c) : !!force;
+        if (on) el._classes.add(c); else el._classes.delete(c);
+        return on;
+      },
+      contains(c) { return el._classes.has(c); },
+      add(...cs) { for (const c of cs) el._classes.add(c); },
+      remove(...cs) { for (const c of cs) el._classes.delete(c); },
+    },
     dataset: {},
     children: [],
     _innerHTML: '',
@@ -313,7 +325,7 @@ function createClient({
   };
   for (const id of ELEMENT_IDS) {
     const el = createElement(id, 'div', doc);
-    if (id === 'conn' || id === 'cancel' || id === 'result' || id === 'next-wait') el.hidden = true;
+    if (id === 'conn' || id === 'cancel' || id === 'result' || id === 'next-wait' || id === 'rematch-note') el.hidden = true;
     doc._els.set(id, el);
   }
 
@@ -627,8 +639,12 @@ test('host + guest full handshake, third player rejected as full, +2 marking, ma
   host.$('rematch').click();
   await flush();
   assert.equal(host.$('rematch').disabled, true);
-  assert.equal(host.$('rematch').textContent, 'Waiting for Bob');
-  assert.equal(guest.$('rematch').textContent, 'Alice wants a rematch');
+  assert.equal(host.$('rematch').textContent, 'Waiting…');
+  assert.equal(host.$('rematch-note').textContent, 'Waiting for Bob');
+  assert.equal(host.$('rematch-note').hidden, false);
+  assert.equal(guest.$('rematch').textContent, 'Accept rematch');
+  assert.equal(guest.$('rematch-note').textContent, 'Alice wants a rematch');
+  assert.equal(guest.$('rematch-note').hidden, false);
 
   guest.$('rematch').click();
   await flush();
@@ -1110,4 +1126,105 @@ test('keyboard Space, Enter on pad, and Escape control inspection, solve, and ca
   guest.doc.dispatch('keyup', { code: 'Enter', key: 'Enter', target: guest.$('pad') });
   await flush();
   assert.equal(guest.$('my-time').textContent, '5.00');
+});
+
+test('paste strips trailing text after #CODE, rejects bare URLs, highlights Join as primary, and explains bad join', async () => {
+  const bus = new PeerBus();
+  const c1 = createClient({ bus });
+  assert.equal(c1.$('host').classList.contains('primary'), true);
+  assert.equal(c1.$('join').classList.contains('primary'), false);
+
+  // Trailing text after a pasted link must not leak into the code
+  let prevented = false;
+  c1.$('code').dispatchEvent('paste', {
+    clipboardData: { getData: () => 'https://cube.arackal.org/race/#ABCD5 see you there' },
+    preventDefault() { prevented = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(c1.$('code').value, 'ABCD5');
+  assert.equal(c1.$('join').classList.contains('primary'), true);
+  assert.equal(c1.$('host').classList.contains('primary'), false);
+
+  // Bare URL with no # code must not become CUBEARAC
+  c1.$('code').value = 'cube.arackal.org/race/';
+  c1.$('code').dispatchEvent('input');
+  assert.equal(c1.$('join').classList.contains('primary'), false);
+  c1.$('join').click();
+  await flush();
+  assert.equal(c1.ctx.raceState().code, '');
+  assert.equal(c1.$('conn').hidden, false, 'bad join should show a short hint');
+  assert.match(c1.$('conn').textContent, /code/i);
+
+  // ?race=CODE pasted link works
+  c1.$('code').dispatchEvent('paste', {
+    clipboardData: { getData: () => 'https://cube.arackal.org/?race=K7M2P come play' },
+    preventDefault() {},
+  });
+  assert.equal(c1.$('code').value, 'K7M2P');
+
+  // Invited friend landing on #ABCD5 gets Join as the primary button
+  const invited = createClient({ bus, hash: '#ABCD5' });
+  assert.equal(invited.$('join').classList.contains('primary'), true);
+  assert.equal(invited.$('host').classList.contains('primary'), false);
+});
+
+test('deliberate leave shows "left" instead of "disconnected", PeerJS null payloads do not throw, and 320px/390px summary CSS rules exist', async () => {
+  const bus = new PeerBus();
+  const clock = createFakeClock();
+  const host = createClient({ bus, clock, rngSeed: 101 });
+  host.$('name').value = 'Alice';
+  host.$('host').click();
+  await flush();
+  const code = host.ctx.raceState().code;
+
+  const guest = createClient({ bus, clock, hash: `#${code}`, local: { 'sb:name': JSON.stringify('Bob') }, rngSeed: 102 });
+  await flush();
+
+  // Null/undefined payload inside PeerJS _handleDataMessage must be caught without crashing
+  const hostConn = [...host.createdPeers[0]._conns][0];
+  hostConn._handleDataMessage = function ({ data }) { return data.__peerData; };
+  // Re-establish via a second client whose connection already has PeerJS's _handleDataMessage on connect
+  const busNull = new PeerBus();
+  const origCreate = busNull.createPeerClass.bind(busNull);
+  busNull.createPeerClass = (onCreate) => {
+    const Base = origCreate(onCreate);
+    return class PeerWithDataMsg extends Base {
+      connect(targetId) {
+        const c = super.connect(targetId);
+        c._handleDataMessage = ({ data }) => data.__peerData;
+        return c;
+      }
+    };
+  };
+  const hNull = createClient({ bus: busNull, clock, rngSeed: 103 });
+  hNull.$('name').value = 'H';
+  hNull.$('host').click();
+  await flush();
+  const gNull = createClient({ bus: busNull, clock, hash: `#${hNull.ctx.raceState().code}`, local: { 'sb:name': JSON.stringify('G') }, rngSeed: 104 });
+  await flush();
+  const gNullConn = [...gNull.createdPeers[0]._conns][0];
+  assert.doesNotThrow(() => gNullConn._handleDataMessage({ data: null }));
+  assert.doesNotThrow(() => gNullConn._handleDataMessage({ data: undefined }));
+
+  // Guest deliberately leaves -> host sees "Bob left the race" (not "disconnected")
+  clock.advance(600);
+  guest.$('quit-race').click();
+  await flush();
+  assert.match(host.$('conn').textContent, /Bob left the race/i);
+  assert.doesNotMatch(host.$('conn').textContent, /disconnected/i);
+
+  // Guest rejoins, then host deliberately leaves -> guest sees "Alice left the race" (not "Lost the host")
+  const guest2 = createClient({ bus, clock, hash: `#${code}`, local: { 'sb:name': JSON.stringify('Bob'), 'sbr:id': guest.localStorage.getItem('sbr:id'), [`sbr:key:${code}`]: guest.localStorage.getItem(`sbr:key:${code}`) }, rngSeed: 105 });
+  await flush();
+  assert.equal(guest2.doc.body.dataset.view, 'race');
+  clock.advance(600);
+  host.$('quit-race').click();
+  await flush();
+  assert.match(guest2.$('conn').textContent, /Alice left the race/i);
+  assert.doesNotMatch(guest2.$('conn').textContent, /Lost the host/i);
+
+  // Summary CSS prevents 320px overflow and 390px rematch wrapping
+  assert.match(RACE_CSS, /\.winner\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(RACE_CSS, /\.rounds\s*\{[^}]*table-layout:\s*fixed/);
+  assert.match(RACE_HTML, /id="rematch-note"/);
 });
