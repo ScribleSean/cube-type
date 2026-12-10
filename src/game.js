@@ -15,6 +15,7 @@ import { createOverlays } from './ui/overlays.js';
 import { createEcho } from './ui/echo.js';
 import { createOnboarding } from './ui/onboarding.js';
 import { keyRoute, isControl, clickReturnsFocus } from './keys.js';
+import { raceRedirectUrl } from './race-route.js';
 
 const $ = (s) => document.querySelector(s);
 const PHASES = ['cross', 'f2l', 'oll', 'pll', 'done'];
@@ -475,8 +476,12 @@ $('nav').addEventListener('click', (e) => {
   if (b && clickReturnsFocus(b, e.detail)) b.blur(); // Not input.focus(): that opens a phone's keyboard.
 });
 document.addEventListener('pointerup', (e) => {
-  if (popovers.some((p) => p.contains(e.target)) || e.target.closest('#stats, #onboarding, button, input')) return;
+  if (popovers.some((p) => p.contains(e.target)) || e.target.closest('#stats, #onboarding, button, input, a')) return;
   input.focus();
+});
+window.addEventListener('hashchange', () => {
+  const target = raceRedirectUrl(location.search, location.hash);
+  if (target) location.replace(target);
 });
 
 function setAccent() {

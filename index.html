@@ -26,6 +26,32 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="site.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Cube Type">
+<script id="race-route">
+// Redirect ?race links and old cube.arackal.org/#CODE invites before loading the typing app.
+(function () {
+  function parseCode(raw) {
+    var s = String(raw || '');
+    try { s = decodeURIComponent(s); } catch {}
+    s = s.trim();
+    if (!/^[A-Za-z0-9-]+$/.test(s)) return '';
+    var c = s.replace(/-/g, '').toUpperCase();
+    return c.length >= 4 && c.length <= 8 ? c : '';
+  }
+  var hashCode = parseCode(location.hash.slice(1));
+  var p = new URLSearchParams(location.search);
+  var target = null;
+  if (p.has('race')) {
+    var v = (p.get('race') || '').trim(), low = v.toLowerCase();
+    if (low !== '0' && low !== 'false') {
+      var code = (low === '' || low === '1' || low === 'true') ? hashCode : (parseCode(v) || hashCode);
+      target = code ? 'race/#' + code : 'race/';
+    }
+  } else if (hashCode) {
+    target = 'race/#' + hashCode;
+  }
+  if (target) location.replace(target);
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500;700&family=Inter:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&family=Lexend:wght@400;500;700&family=Nunito:wght@400;600;800&family=Roboto+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">

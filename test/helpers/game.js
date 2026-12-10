@@ -8,11 +8,13 @@ import { createDrill } from '../../src/drill.js';
 import { DEFAULT_SETTINGS, THEMES } from '../../src/profiles.js';
 import { logoFromUrl, markSvg, faviconUrl } from '../../src/brand.js';
 import { keyRoute, isControl, clickReturnsFocus } from '../../src/keys.js';
+import { raceRedirectUrl } from '../../src/race-route.js';
 
 export function game() {
   const nodes = new Map(), timers = new Map();
   let now = 1000, timerId = 0, results = 0;
-  const resizeListeners = [];
+  const resizeListeners = [], hashchangeListeners = [], replaced = [];
+  const location = { search: '', hash: '', replace(url) { replaced.push(url); } };
   const noop = () => {};
   function node(id) {
     if (!nodes.has(id)) nodes.set(id, { value: ' ', dataset: {}, style: { setProperty: noop },
@@ -33,15 +35,15 @@ export function game() {
     mismatches: () => [], setAccent: noop, turn: noop, pulse: noop };
   const board = { words: { R: 'red' }, layout: noop, assign: noop, draw: noop, fire: noop, flashWrong: noop,
     matches: (text) => 'red'.startsWith(text) ? ['R'] : [] };
-  const context = vm.createContext({ Cube, Typing, makeContext, createFinesse, createDrill, keyRoute, isControl, clickReturnsFocus,
-    THEMES, logoFromUrl, markSvg, faviconUrl, location: { search: '' },
+  const context = vm.createContext({ Cube, Typing, makeContext, createFinesse, createDrill, keyRoute, isControl, clickReturnsFocus, raceRedirectUrl,
+    THEMES, logoFromUrl, markSvg, faviconUrl, location,
     profiles: { active: () => ({ settings: { ...DEFAULT_SETTINGS }, onboarded: true }), addRecord: noop, onExternalChange: noop },
     createSound: () => new Proxy({}, { get: () => noop }), createScene: () => scene, createBoard: () => board,
     createStream: () => ({ draw: noop }), wordsForMoves: () => [], REPEAT: '.',
     createHud: () => ({ draw: noop, toast: noop, bump: noop, flash: noop }),
     createViewPanel: () => panel, createProfilePanel: (options) => { context.profileChange = options.onChange; return panel; },
     createOverlays: () => overlay, createEcho: () => ({ draw: noop }), createOnboarding: () => onboarding,
-    document, window: { innerHeight: 800, addEventListener: (type, fn) => { if (type === 'resize') resizeListeners.push(fn); }, scrollTo: noop },
+    document, window: { innerHeight: 800, addEventListener: (type, fn) => { if (type === 'resize') resizeListeners.push(fn); if (type === 'hashchange') hashchangeListeners.push(fn); }, scrollTo: noop },
     getComputedStyle: () => ({ getPropertyValue: () => '' }), performance: { now: () => now },
     setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, at: now + delay }); return id; },
     clearTimeout: (id) => timers.delete(id), setInterval: noop,
@@ -54,5 +56,7 @@ export function game() {
     input(value, props) { node('#inp').value = ' ' + value; node('#inp').emit('input', props); },
     key(key, props) { document.emit('keydown', { key, ...props }); },
     resize() { for (const fn of resizeListeners) fn(); },
+    location, replaced,
+    hashchange(hash) { location.hash = hash; for (const fn of hashchangeListeners) fn(); },
   };
 }
