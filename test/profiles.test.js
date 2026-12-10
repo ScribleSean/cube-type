@@ -139,3 +139,80 @@ test('another tab saving does not wipe runs a failed save left only in memory', 
     assert.deepEqual(profiles.active().records.map((r) => r.time), [30], 'the other tab\'s copy replaced the unsaved run');
   } finally { delete globalThis.addEventListener; }
 });
+
+test('exportData and importData transfer profiles onto a fresh origin without leaving a blank player profile', async () => {
+  const source = await loadWith({
+    active: 'old1',
+    profiles: {
+      old1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        settings: { theme: 'frost', sound: false },
+        records: [{ ...run(18.5), at: 1000 }],
+      },
+    },
+  });
+  const exported = source.exportData();
+  assert.equal(exported.version, 1);
+
+  // Fresh origin with untouched default player profile
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const { profiles: target } = await import(`../src/profiles.js?case=${n++}`);
+  assert.equal(target.active().name, 'player');
+  assert.equal(target.active().onboarded, false);
+
+  const res = target.importData(exported);
+  assert.equal(res.ok, true);
+  assert.equal(res.imported, 1);
+  assert.equal(target.list().length, 1, 'untouched default player profile should be replaced');
+  assert.equal(target.active().name, 'alex');
+  assert.equal(target.active().onboarded, true);
+  assert.equal(target.active().settings.theme, 'frost');
+  assert.equal(target.active().settings.sound, false);
+  assert.deepEqual(target.active().records.map((r) => r.time), [18.5]);
+});
+
+test('importData merges non-destructively with existing profiles, deduplicates records, and rejects invalid/prototype payloads', async () => {
+  const target = await loadWith({
+    active: 'p1',
+    profiles: {
+      p1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        records: [{ ...run(20), at: 1000 }, { ...run(22), at: 2000 }],
+      },
+    },
+  });
+
+  // Invalid payloads fail cleanly without corrupting existing data
+  assert.equal(target.importData(null).ok, false);
+  assert.equal(target.importData({ active: '__proto__', profiles: { __proto__: { name: 'evil' } } }).ok, false);
+  assert.equal(target.active().records.length, 2);
+
+  // Merging overlapping profile id deduplicates matching records and adds new profiles
+  const res = target.importData({
+    active: 'p2',
+    profiles: {
+      p1: {
+        name: 'alex',
+        created: 100,
+        onboarded: true,
+        records: [{ ...run(20), at: 1000 }, { ...run(17), at: 3000 }],
+      },
+      p2: {
+        name: 'sam',
+        created: 200,
+        onboarded: true,
+        records: [{ ...run(15), at: 4000 }],
+      },
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(target.list().length, 2);
+  const p1 = target.list().find((p) => p.id === 'p1');
+  assert.deepEqual(p1.records.map((r) => r.time), [20, 22, 17]);
+  assert.equal(target.active().id, 'p2');
+});

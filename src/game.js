@@ -16,6 +16,7 @@ import { createEcho } from './ui/echo.js';
 import { createOnboarding } from './ui/onboarding.js';
 import { keyRoute, isControl, clickReturnsFocus } from './keys.js';
 import { raceRedirectUrl } from './race-route.js';
+import { decodeMigrationHash } from './migrate.js';
 
 const $ = (s) => document.querySelector(s);
 const PHASES = ['cross', 'f2l', 'oll', 'pll', 'done'];
@@ -80,11 +81,14 @@ const viewPanel = createViewPanel({
   panel: $('#viewpanel'), button: $('#btn-view'), grid: $('#vgrid'), tabs: $('#vtabs'), mirrorRow: $('#vmirror'), hint: $('#vhint'),
   getSettings: settings, drawThumbs: (c) => scene.drawThumbs(c),
   onChange: (patch, message) => { for (const k in patch) profiles.setting(k, patch[k]); applyView(); viewPanel.redraw(); hud.toast(message); },
+  onBeforeOpen: () => profilePanel.toggle(false),
 });
 function profileChanged() { shownProfile = profiles.active().id; applyTheme(); drawToggles(); applyView(); newGame(); if (!profiles.active().onboarded) onboarding.start(); }
 const profilePanel = createProfilePanel({
-  panel: $('#profilepanel'), button: $('#btn-profile'), list: $('#plist'), form: $('#pform'), input: $('#pname'), profiles,
-  onChange: profileChanged,
+  panel: $('#profilepanel'), button: $('#btn-profile'), list: $('#plist'), form: $('#pform'), input: $('#pname'),
+  exportButton: $('#btn-export'), importButton: $('#btn-import'), fileInput: $('#pfile'),
+  profiles, onChange: profileChanged, onToast: (msg) => hud.toast(msg),
+  onBeforeOpen: () => viewPanel.toggle(false),
 });
 const onboarding = createOnboarding({
   root: $('#onboarding'), profiles,
@@ -604,6 +608,13 @@ profiles.onExternalChange(() => {
   if (profiles.active().id !== shownProfile) return profileChanged();
   applyTheme(); drawToggles(); applyView();
 });
+// One-time cross-origin migration handoff (#migrate=<base64url>): import and scrub hash before initial render.
+if (location.hash && location.hash.startsWith('#migrate=')) {
+  const migrated = decodeMigrationHash(location.hash);
+  const res = migrated && profiles.importData ? profiles.importData(migrated) : { ok: false };
+  try { history.replaceState(null, '', (location.pathname || '/') + (location.search || '')); } catch {}
+  if (res.ok) { shownProfile = profiles.active().id; profilePanel.redraw(); hud.toast('profiles imported'); }
+}
 applyTheme();
 setTimeout(() => document.body.classList.add('ready'), 0); // Theme changes fade; the first paint doesn't.
 drawToggles();

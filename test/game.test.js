@@ -168,11 +168,48 @@ test('tapping the running zen or drill finishes it; other taps start fresh', () 
   g.run("pickMode('zen')");
   assert.equal(g.results, 1);
   assert.equal(g.run('over'), true);
+  g.run("mode = 'drill'; newGame(); t0 = performance.now()");
+  g.run("pickMode('drill')");
+  assert.equal(g.results, 2, 'tapping running drill did not finish it');
+  assert.equal(g.run('over'), true);
   g.run("pickMode('sprint')");
   assert.equal(g.run('mode'), 'sprint');
   assert.equal(g.run('over'), false);
+  g.run('t0 = performance.now()');
   g.run("pickMode('sprint')");
-  assert.equal(g.results, 1, 'tapping sprint showed results');
+  assert.equal(g.results, 2, 'tapping running sprint showed results');
+  assert.equal(g.run('t0'), null, 'tapping running sprint did not restart fresh');
+});
+
+test('startup #migrate hash imports profiles, scrubs the URL hash, and skips onboarding', () => {
+  const payload = {
+    version: 1,
+    active: 'migrated',
+    profiles: {
+      migrated: { name: 'alex', onboarded: true, settings: { theme: 'frost' }, records: [] },
+    },
+  };
+  const hash = '#migrate=' + Buffer.from(JSON.stringify(payload)).toString('base64url');
+  let imported = null;
+  let onboardStarts = 0;
+  let active = { id: 'default', name: 'player', onboarded: false, settings: { theme: 'soft' }, records: [] };
+  const g = game({
+    hash,
+    profiles: {
+      active: () => active,
+      addRecord: () => {},
+      onExternalChange: () => {},
+      importData(blob) {
+        imported = blob;
+        active = { id: 'migrated', ...blob.profiles.migrated };
+        return { ok: true, imported: 1, records: 0 };
+      },
+    },
+    onOnboardingStart: () => { onboardStarts++; },
+  });
+  assert.deepEqual(imported, payload);
+  assert.equal(onboardStarts, 0, 'onboarding should be skipped after migrating an onboarded profile');
+  assert.deepEqual(g.historyReplaced, ['/'], 'migration hash should be scrubbed from the URL');
 });
 
 test('a finished alg line leaves nothing for Enter to repeat', () => {

@@ -2,7 +2,7 @@
 
 The game is plain HTML, CSS and ES modules, with no build step and no npm dependencies. `vendor/three.min.js`
 is three.js r128 (MIT), copied from cdnjs. Its sha512 matches the SRI hash that cdnjs publishes.
-`vendor/peerjs.min.js` is PeerJS (MIT, license in `vendor/peerjs-LICENSE`), used only by the 1v1 race at `/race/`.
+`vendor/peerjs.min.js` is PeerJS 1.5.5 (MIT, license in `vendor/peerjs-LICENSE`), copied from jsDelivr/cdnjs with its trailing `sourceMappingURL` comment removed, used only by the 1v1 race at `/race/`.
 
 ## Run
 
@@ -32,7 +32,8 @@ intro, overlays and word line with stubbed DOM objects.
 | `src/typing.js` | The typing rules every mode shares: letters are kept, errors count once |
 | `src/finesse.js` | Wasted-turn counter ([details](finesse.md)) |
 | `src/stats.js` | Best, ao5, ao12, means |
-| `src/profiles.js` | Profiles, settings and history in localStorage; parses what it loads |
+| `src/profiles.js` | Profiles, settings, history, and JSON export/import in localStorage; parses what it loads |
+| `src/migrate.js` | Encodes/decodes one-time `#migrate=` profile transfer payloads |
 | `src/html.js` | The one HTML escaper (`escapeHtml`) |
 | `src/storage.js` | localStorage reads and writes that catch errors |
 | `src/keys.js` | Where a key press goes: the game, the menu bar or the browser |

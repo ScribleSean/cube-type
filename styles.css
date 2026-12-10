@@ -260,8 +260,9 @@ footer { flex: none; color: var(--sub); font-size: .7rem; padding: 4px var(--gut
 }
 #pform button { background: var(--bg); border: 0; color: var(--main); border-radius: calc(var(--r) - 2px); padding: 8px 12px; cursor: pointer; }
 
-.plinks { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
-.plink { background: none; border: 0; color: var(--sub); font-size: .75rem; cursor: pointer; padding: 4px 0; text-decoration: none; }
+.pbackup { display: flex; gap: 12px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--bg); }
+.plinks { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 2px; }
+.plink { display: inline-flex; align-items: center; min-height: 36px; background: none; border: 0; color: var(--sub); font-size: .75rem; cursor: pointer; padding: 4px 0; text-decoration: none; }
 .plink:hover { color: var(--text); }
 
 .ob { max-width: 620px; }
@@ -330,6 +331,22 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--bg-alt); white-space: n
 @media (max-height: 500px) and (pointer: coarse) {
   header { padding-top: calc(env(safe-area-inset-top, 0px) + 4px); padding-bottom: 2px; }
 }
+@media (max-height: 760px) {
+  #scr, footer { display: none; }
+  #banner { font-size: .72rem; min-height: 1rem; }
+  #hud { font-size: 1.3rem; min-height: 1.8rem; }
+  #stages { margin: 2px 0 0; }
+  .seg { padding: 3px 8px; }
+  #arena { gap: 4px; margin-top: 2px; }
+  .slot { gap: 3px; }
+  .chip { font-size: .88rem; padding: 12px 8px 4px; }
+  .chip .nota { top: 2px; font-size: .58rem; }
+  .slot.behind::before { font-size: .55rem; }
+  #echo { height: 1.7rem; font-size: 1.2rem; margin-top: 2px; }
+  #extras { margin-top: 4px; gap: 6px; }
+  #extras .chip { padding: 11px 3px 4px; font-size: .78rem; }
+  #stage { min-height: 90px; }
+}
 @media (max-width: 640px) {
   #hud { font-size: 1.25rem; gap: 12px; min-height: 1.8rem; }
   #scr, footer { display: none; }
@@ -352,21 +369,8 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--bg-alt); white-space: n
   .stat .v { font-size: 2.2rem; }
   .vgrid { gap: 6px; }
 }
-@media (max-height: 760px) {
-  #scr, footer { display: none; }
-  #banner { font-size: .72rem; min-height: 1rem; }
-  #hud { font-size: 1.3rem; min-height: 1.8rem; }
-  #stages { margin: 2px 0 0; }
-  .seg { padding: 3px 8px; }
-  #arena { gap: 4px; margin-top: 2px; }
-  .slot { gap: 3px; }
-  .chip { font-size: .88rem; padding: 12px 8px 4px; }
-  .chip .nota { top: 2px; font-size: .58rem; }
-  .slot.behind::before { font-size: .55rem; }
-  #echo { height: 1.7rem; font-size: 1.2rem; margin-top: 2px; }
-  #extras { margin-top: 4px; gap: 6px; }
-  #extras .chip { padding: 11px 3px 4px; font-size: .78rem; }
-  #stage { min-height: 90px; }
+@media (pointer: coarse) {
+  #pform input, .pname-input { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

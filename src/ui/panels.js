@@ -3,7 +3,7 @@ import { escapeHtml } from '../html.js';
 
 const spaced = (id) => id.split('').join(' ');
 
-export function createViewPanel({ panel, button, grid, tabs, mirrorRow, hint, getSettings, onChange, drawThumbs }) {
+export function createViewPanel({ panel, button, grid, tabs, mirrorRow, hint, getSettings, onChange, drawThumbs, onBeforeOpen }) {
   let editing = 'main';
   const thumbs = {}, canvases = {};
   for (const v of VIEWS) {
@@ -29,10 +29,10 @@ export function createViewPanel({ panel, button, grid, tabs, mirrorRow, hint, ge
     mirrorRow.hidden = editing !== 'mirror';
     hint.textContent = editing === 'main' ? 'main view · words and notation follow this one' : 'mirror view · the small corner view';
   }
-  return popover(panel, button, () => { draw(); drawThumbs(canvases); }, draw);
+  return popover(panel, button, () => { draw(); drawThumbs(canvases); }, draw, onBeforeOpen);
 }
 
-export function createProfilePanel({ panel, button, list, form, input, profiles, onChange }) {
+export function createProfilePanel({ panel, button, list, form, input, exportButton, importButton, fileInput, profiles, onChange, onToast, onBeforeOpen }) {
   let confirming = null, renaming = null;
 
   function draw() {
@@ -76,16 +76,47 @@ export function createProfilePanel({ panel, button, list, form, input, profiles,
     onChange();
     draw();
   });
+  if (exportButton) {
+    exportButton.addEventListener('click', () => {
+      const json = JSON.stringify(profiles.exportData(), null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cube-type-profiles.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (onToast) onToast('exported profiles');
+    });
+  }
+  if (importButton && fileInput) {
+    importButton.addEventListener('click', () => { fileInput.value = ''; fileInput.click(); });
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const res = profiles.importData(JSON.parse(text));
+        if (!res.ok) { if (onToast) onToast('invalid profile file'); return; }
+        onChange();
+        draw();
+        if (onToast) onToast(`imported ${res.imported} ${res.imported === 1 ? 'profile' : 'profiles'}`);
+      } catch {
+        if (onToast) onToast('could not read profile file');
+      }
+    });
+  }
   draw();
   // Another tab's save must not wipe a name being typed or a pending delete.
   const redraw = () => { if (renaming || confirming) button.textContent = button.title = profiles.active().name; else draw(); };
-  return popover(panel, button, draw, redraw);
+  return popover(panel, button, draw, redraw, onBeforeOpen);
 }
 
-function popover(panel, button, onOpen, redraw) {
+function popover(panel, button, onOpen, redraw, onBeforeOpen) {
   const api = {
     get open() { return !panel.hidden; },
     toggle(open = panel.hidden) {
+      if (open && onBeforeOpen) onBeforeOpen();
       panel.hidden = !open;
       button.classList.toggle('on', open);
       button.setAttribute('aria-expanded', String(open));

@@ -57,12 +57,13 @@ function parseProfile(id, p) {
   };
 }
 
-// Parsed profiles from storage, or null when nothing usable is stored.
-function readStored() {
-  const raw = load('profiles', null);
+const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function parseBlob(raw) {
   const parsed = Object.create(null);
   if (isObject(raw) && isObject(raw.profiles)) {
     for (const [id, p] of Object.entries(raw.profiles)) {
+      if (!id || FORBIDDEN_IDS.has(id)) continue;
       const profile = parseProfile(id, p);
       if (profile) parsed[id] = profile;
     }
@@ -70,6 +71,29 @@ function readStored() {
   if (!Object.keys(parsed).length) return null;
   const active = isObject(raw) ? raw.active : undefined;
   return { active: typeof active === 'string' && Object.hasOwn(parsed, active) ? active : Object.keys(parsed)[0], profiles: parsed };
+}
+
+// Parsed profiles from storage, or null when nothing usable is stored.
+function readStored() {
+  return parseBlob(load('profiles', null));
+}
+
+const isBlankDefault = (d) => {
+  const list = Object.values(d.profiles);
+  if (list.length !== 1) return false;
+  const only = list[0];
+  return !only.onboarded && only.records.length === 0 && only.name === 'player';
+};
+const recordKey = (r) => `${r.at ?? ''}:${r.mode}:${r.time}:${r.turns ?? r.done ?? ''}`;
+function mergeRecords(existing, incoming) {
+  const seen = new Set(existing.map(recordKey));
+  const merged = [...existing];
+  for (const r of incoming) {
+    const k = recordKey(r);
+    if (!seen.has(k)) { seen.add(k); merged.push(r); }
+  }
+  if (merged.length > HISTORY_LIMIT) merged.splice(0, merged.length - HISTORY_LIMIT);
+  return merged;
 }
 
 let data = readStored();
@@ -126,6 +150,40 @@ export const profiles = {
       const recs = profiles.active().records;
       recs.push({ ...record, at: Date.now() });
       if (recs.length > HISTORY_LIMIT) recs.splice(0, recs.length - HISTORY_LIMIT);
+    });
+  },
+  exportData() {
+    const out = {};
+    for (const [id, p] of Object.entries(data.profiles)) {
+      out[id] = {
+        id: p.id, name: p.name, created: p.created, onboarded: p.onboarded,
+        settings: { ...p.settings },
+        records: p.records.map((r) => (r.segments ? { ...r, segments: { ...r.segments } } : { ...r })),
+      };
+    }
+    return { version: 1, active: data.active, profiles: out };
+  },
+  importData(raw) {
+    const incoming = parseBlob(raw);
+    if (!incoming) return { ok: false, imported: 0, records: 0 };
+    return change(() => {
+      const entries = Object.entries(incoming.profiles);
+      const records = entries.reduce((sum, [, p]) => sum + p.records.length, 0);
+      if (isBlankDefault(data)) {
+        data = incoming;
+      } else {
+        for (const [id, p] of entries) {
+          if (Object.hasOwn(data.profiles, id)) {
+            const cur = data.profiles[id];
+            cur.onboarded = cur.onboarded || p.onboarded;
+            cur.records = mergeRecords(cur.records, p.records);
+          } else {
+            data.profiles[id] = p;
+          }
+        }
+        if (Object.hasOwn(data.profiles, incoming.active)) data.active = incoming.active;
+      }
+      return { ok: true, imported: entries.length, records };
     });
   },
 };

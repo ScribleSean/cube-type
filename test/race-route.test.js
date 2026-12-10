@@ -28,6 +28,7 @@ const CASES = [
   ['', '#123456789', null],
   ['', '#----', null],
   ['', '#r=ABCD5&n=Friend&t=0:1234', null],
+  ['', '#migrate=eyJ2ZXJzaW9uIjoxfQ', null],
   ['', '#%E0%A4%A', null],
   ['?race=0', '', null],
   ['?race=false', '', null],

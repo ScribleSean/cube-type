@@ -136,6 +136,11 @@ catch { document.documentElement.dataset.theme = 'soft'; }
   <div class="vtitle">profiles · saved in this browser</div>
   <div id="plist"></div>
   <form id="pform"><input id="pname" maxlength="20" placeholder="new profile name" aria-label="new profile name"><button>add</button></form>
+  <div class="pbackup">
+    <button id="btn-export" class="plink" type="button">export json</button>
+    <button id="btn-import" class="plink" type="button">import json</button>
+    <input id="pfile" type="file" accept="application/json,.json" hidden>
+  </div>
   <div class="plinks">
     <button id="btn-intro" class="plink">replay the intro</button>
     <a id="link-race" class="plink" href="race/">1v1 race</a>
