@@ -44,4 +44,8 @@ test('the profile popover carries a discreet, styled link to the 1v1 race and pr
     css.indexOf('@media (max-height: 760px) {') < css.indexOf('@media (max-width: 640px) {'),
     'narrow-phone media query must come after max-height query so compact phone chips are not overridden',
   );
+  // Profile button stays pinned in <header> outside the horizontally scrolling <nav> so it stays on-screen on phones.
+  const header = html.match(/<header>[\s\S]*?<\/header>/)?.[0] || '';
+  assert.ok(header.indexOf('</nav>') < header.indexOf('id="btn-profile"'), '#btn-profile should sit after </nav> in <header>');
+  assert.ok(readFileSync('package-lock.json', 'utf8').includes('"cube-type"'), 'package-lock.json exists for npm ci');
 });

@@ -80,14 +80,14 @@ header {
 .logo { font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
 .logo span { color: var(--main); }
 .logo .mark { width: 1.2em; height: 1.2em; vertical-align: -.22em; margin-right: .35em; }
-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
-nav button {
+nav { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
+nav button, #btn-profile {
   flex: none; background: none; border: 0; color: var(--sub); font-size: .82rem;
   padding: 6px 9px; border-radius: calc(var(--r) - 2px); cursor: pointer; transition: color .15s;
 }
-nav button:hover { color: var(--text); }
-nav button.on { color: var(--main); }
-:root[data-theme="classic"] nav button { font-size: .75rem; padding-inline: 5px; }
+nav button:hover, #btn-profile:hover { color: var(--text); }
+nav button.on, #btn-profile.on { color: var(--main); }
+:root[data-theme="classic"] :is(nav button, #btn-profile) { font-size: .75rem; padding-inline: 5px; }
 #btn-profile { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 nav .sep { flex: none; width: 1px; background: var(--bg-alt); margin: 4px 6px; }
 body:not(.drill) #btn-drillset, body.drill :is(#btn-words, #btn-layout, #btn-names) { display: none; }
@@ -326,7 +326,8 @@ td { padding: 5px 8px 5px 0; border-top: 1px solid var(--bg-alt); white-space: n
   nav { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   nav::-webkit-scrollbar { display: none; }
   nav.more { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
-  nav button { font-size: .75rem; padding: 6px 7px; }
+  nav button, #btn-profile { font-size: .75rem; padding: 6px 7px; }
+  #btn-profile { max-width: 8ch; }
 }
 @media (max-height: 500px) and (pointer: coarse) {
   header { padding-top: calc(env(safe-area-inset-top, 0px) + 4px); padding-bottom: 2px; }

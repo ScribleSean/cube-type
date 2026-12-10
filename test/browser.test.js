@@ -172,7 +172,12 @@ async function launchBrowser(bin) {
     try { rmSync(dir, { recursive: true, force: true }); } catch {}
   }
 
-  return { evalJs, goto, waitFor, errors, close };
+  async function setViewport(width, height, mobile = width < 700) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    await sleep(100);
+  }
+
+  return { evalJs, goto, waitFor, setViewport, errors, close };
 }
 
 test('chromePath uses CR_CHROME only, refuses regular Chrome apps, and contains no home-folder path', () => {
@@ -206,7 +211,8 @@ test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race
   const { server, base } = await serveRoot();
   const browser = await launchBrowser(bin);
   try {
-    // 1. Cross-origin #migrate handoff imports profile, scrubs hash, applies theme, and skips onboarding
+    // 1. Cross-origin #migrate handoff asks before importing: confirm imports profile, scrubs hash, applies theme, skips onboarding
+    await browser.setViewport(390, 844, true);
     const payload = {
       version: 1,
       active: 'p1',
@@ -221,19 +227,45 @@ test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race
       },
     };
     await browser.goto(`${base}/${encodeMigrationHash(payload)}`);
-    await browser.waitFor(`document.documentElement.dataset.theme === 'frost' && location.hash === ''`);
+    await browser.waitFor(`!document.getElementById('migrate').hidden && location.hash === ''`);
+    // Before confirming, active profile is still blank default 'player'
+    assert.equal(await browser.evalJs(`document.getElementById('btn-profile').textContent`), 'player');
+    await browser.evalJs(`document.querySelector('#migrate [data-act="confirm"]').click()`);
+    await browser.waitFor(`document.documentElement.dataset.theme === 'frost' && document.getElementById('migrate').hidden`);
     const rootState = await browser.evalJs(`({
       theme: document.documentElement.dataset.theme,
       hash: location.hash,
       onboardingHidden: document.getElementById('onboarding').hidden,
       profileBtn: document.getElementById('btn-profile').textContent,
+      profileRight: document.getElementById('btn-profile').getBoundingClientRect().right,
       stored: JSON.parse(localStorage.getItem('cubetype:profiles')),
     })`);
     assert.equal(rootState.theme, 'frost');
     assert.equal(rootState.hash, '');
     assert.equal(rootState.onboardingHidden, true);
     assert.equal(rootState.profileBtn, 'alex');
+    assert.ok(rootState.profileRight > 0 && rootState.profileRight <= 390, `#btn-profile must be on-screen at 390px (right=${rootState.profileRight})`);
     assert.equal(rootState.stored.profiles.p1.records[0].time, 19.25);
+
+    // 1b. Crafted #migrate link with fake 0.01s record asks and, when canceled, leaves profiles untouched
+    const hostile = {
+      version: 1,
+      active: 'evil',
+      profiles: {
+        evil: { name: 'evil', onboarded: true, settings: { theme: 'arcade' }, records: [] },
+        p1: { name: 'spoof', records: [{ mode: 'sprint', time: 0.01, wpm: 50, acc: 1, finesse: 1, faults: 0, turns: 20, at: 2000 }] },
+      },
+    };
+    await browser.goto('about:blank');
+    await browser.goto(`${base}/${encodeMigrationHash(hostile)}`);
+    await browser.waitFor(`!document.getElementById('migrate').hidden`);
+    await browser.evalJs(`document.querySelector('#migrate [data-act="cancel"]').click()`);
+    const afterCancel = await browser.evalJs(`({
+      theme: document.documentElement.dataset.theme,
+      profileBtn: document.getElementById('btn-profile').textContent,
+      ids: Object.keys(JSON.parse(localStorage.getItem('cubetype:profiles')).profiles),
+    })`);
+    assert.deepEqual(afterCancel, { theme: 'frost', profileBtn: 'alex', ids: ['p1'] });
 
     // 2. Discreet race entry inside #profilepanel opens /race/
     await browser.evalJs(`document.getElementById('btn-profile').click()`);
@@ -242,38 +274,65 @@ test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race
       raceHref: document.getElementById('link-race').getAttribute('href'),
       hasExport: !!document.getElementById('btn-export'),
       hasImport: !!document.getElementById('btn-import'),
+      hasCopyLink: !!document.getElementById('btn-copy-link'),
     })`);
-    assert.deepEqual(panelState, { open: true, raceHref: 'race/', hasExport: true, hasImport: true });
+    assert.deepEqual(panelState, { open: true, raceHref: 'race/', hasExport: true, hasImport: true, hasCopyLink: true });
     await browser.evalJs(`document.getElementById('link-race').click()`);
-    await browser.waitFor(`location.pathname === '/race/' && document.body.dataset.view === 'start'`);
+    await browser.waitFor(`location.pathname === '/race/' && typeof window.raceState === 'function' && document.body.dataset.view === 'start'`);
 
-    // 3. Pasting a full invite URL into #code (with real maxlength="8") extracts the code instead of "HTTPS"
-    const pastedCode = await browser.evalJs(`(() => {
+    // 3. Pasting a full invite URL with trailing text into #code extracts only the code and makes Join primary
+    const pastedState = await browser.evalJs(`(() => {
       const input = document.getElementById('code');
       const dt = new DataTransfer();
-      dt.setData('text/plain', 'https://cube.arackal.org/race/#K7M2P9Q8');
+      dt.setData('text/plain', 'https://cube.arackal.org/race/#K7M2P9Q8 see you there');
       input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-      return input.value;
+      return { value: input.value, joinPrimary: document.getElementById('join').classList.contains('primary') };
     })()`);
-    assert.equal(pastedCode, 'K7M2P9Q8');
+    assert.deepEqual(pastedState, { value: 'K7M2P9Q8', joinPrimary: true });
 
-    // 4. Back link returns to Cube Type
+    // 4. Match-over layout check at 390px (rematch button stays 1 line) and 320px (no horizontal overflow with 20-char names)
+    await browser.evalJs(`(() => {
+      document.body.dataset.view = 'over';
+      document.getElementById('winner').textContent = 'WWWWWWWWWWWWWWWWWWWW wins 3–2';
+      document.getElementById('rounds-me').textContent = 'MMMMMMMMMMMMMMMMMMMM';
+      document.getElementById('rounds-op').textContent = 'WWWWWWWWWWWWWWWWWWWW';
+      document.getElementById('rounds').innerHTML = '<tr><td>1</td><td>11.00+</td><td>10.50</td><td>WWWWWWWWWWWWWWWWWWWW</td></tr>';
+      document.getElementById('rematch').textContent = 'Accept rematch';
+      document.getElementById('rematch-note').textContent = 'WWWWWWWWWWWWWWWWWWWW wants a rematch';
+      document.getElementById('rematch-note').hidden = false;
+    })()`);
+    const layout390 = await browser.evalJs(`({
+      rematchH: Math.round(document.getElementById('rematch').getBoundingClientRect().height),
+      leaveH: Math.round(document.getElementById('leave').getBoundingClientRect().height),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    })`);
+    assert.equal(layout390.rematchH, layout390.leaveH, 'rematch button must not wrap taller than leave at 390px');
+    assert.equal(layout390.overflow, false, 'no horizontal overflow at 390px');
+
+    await browser.setViewport(320, 568, true);
+    const overflow320 = await browser.evalJs(`document.documentElement.scrollWidth > document.documentElement.clientWidth`);
+    assert.equal(overflow320, false, 'no horizontal overflow at 320px with 20-char names');
+
+    // 5. Back link returns to Cube Type
+    await browser.setViewport(390, 844, true);
+    await browser.goto(`${base}/race/`);
     await browser.evalJs(`document.querySelector('a.backlink').click()`);
     await browser.waitFor(`location.pathname === '/' && !!document.getElementById('arena')`);
 
-    // 5. ?race redirects immediately to /race/
+    // 6. ?race redirects immediately to /race/
     await browser.goto(`${base}/?race`);
-    await browser.waitFor(`location.pathname === '/race/' && document.body.dataset.view === 'start'`);
+    await browser.waitFor(`location.pathname === '/race/' && typeof window.raceState === 'function' && document.body.dataset.view === 'start'`);
 
-    // 6. Legacy /#ABCD5 invite link redirects to /race/#ABCD5, pre-fills #code, and focuses #name
+    // 7. Legacy /#ABCD5 invite link redirects to /race/#ABCD5, pre-fills #code, focuses #name, and makes Join primary
     await browser.goto(`${base}/#ABCD5`);
     await browser.waitFor(`location.pathname === '/race/' && location.hash === '#ABCD5' && document.getElementById('code').value === 'ABCD5'`);
     const inviteState = await browser.evalJs(`({
       code: document.getElementById('code').value,
       focusedId: document.activeElement && document.activeElement.id,
+      joinPrimary: document.getElementById('join').classList.contains('primary'),
       quitOutsideResult: !document.getElementById('result').contains(document.getElementById('quit-race')),
     })`);
-    assert.deepEqual(inviteState, { code: 'ABCD5', focusedId: 'name', quitOutsideResult: true });
+    assert.deepEqual(inviteState, { code: 'ABCD5', focusedId: 'name', joinPrimary: true, quitOutsideResult: true });
 
     assert.deepEqual(browser.errors, [], `Uncaught browser errors: ${browser.errors.join(' | ')}`);
   } finally {
