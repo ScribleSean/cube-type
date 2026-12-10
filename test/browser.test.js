@@ -1,0 +1,277 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromePath, killOnExit, killProc } from './helpers/chrome.js';
+import { encodeMigrationHash } from '../src/migrate.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const procs = [];
+killOnExit(procs);
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+async function serveRoot() {
+  const server = http.createServer((req, res) => {
+    const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+    const full = join(ROOT, pathname);
+    if (existsSync(full) && statSync(full).isDirectory()) {
+      if (!pathname.endsWith('/')) {
+        res.writeHead(301, { location: pathname + '/' });
+        return res.end();
+      }
+      const idx = join(full, 'index.html');
+      if (!existsSync(idx)) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': TYPES['.html'] });
+      return res.end(readFileSync(idx));
+    }
+    if (!existsSync(full)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[extname(full)] || 'application/octet-stream' });
+    return res.end(readFileSync(full));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { server, base: `http://127.0.0.1:${server.address().port}` };
+}
+
+async function launchBrowser(bin) {
+  const port = await freePort();
+  const dir = mkdtempSync(join(tmpdir(), 'ct-chrome-'));
+  const proc = spawn(bin, [
+    '--headless=new',
+    '--mute-audio',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND, MAP 0.peerjs.com ~NOTFOUND, MAP country-race-turn.scriblesean.workers.dev ~NOTFOUND',
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${dir}`,
+    'about:blank',
+  ], { stdio: 'ignore', detached: true });
+  procs.push(proc);
+
+  let wsUrl = null;
+  for (let i = 0; i < 50; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const target = list.find((x) => x.type === 'page' && x.webSocketDebuggerUrl);
+      if (target) { wsUrl = target.webSocketDebuggerUrl; break; }
+    } catch {}
+    await sleep(150);
+  }
+  if (!wsUrl) {
+    killProc(proc);
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error('Chrome for Testing did not open a debugging target');
+  }
+
+  const ws = new WebSocket(wsUrl);
+  let nextId = 0;
+  const pending = new Map();
+  const listeners = [];
+  const errors = [];
+
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    } else {
+      for (const fn of listeners) fn(msg);
+    }
+  };
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method} timed out`)); }, 15000);
+    pending.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+
+  listeners.push((m) => {
+    if (m.method === 'Runtime.exceptionThrown') {
+      errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+    }
+  });
+  await send('Runtime.enable');
+  await send('Page.enable');
+
+  async function evalJs(expression) {
+    const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (res.result?.exceptionDetails) {
+      throw new Error(res.result.exceptionDetails.exception?.description || res.result.exceptionDetails.text);
+    }
+    return res.result?.result?.value;
+  }
+
+  async function goto(url) {
+    const loaded = new Promise((resolve) => {
+      const onMsg = (m) => {
+        if (m.method === 'Page.loadEventFired') {
+          const idx = listeners.indexOf(onMsg);
+          if (idx >= 0) listeners.splice(idx, 1);
+          resolve();
+        }
+      };
+      listeners.push(onMsg);
+    });
+    await send('Page.navigate', { url });
+    await loaded;
+  }
+
+  async function waitFor(expr, timeoutMs = 5000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try { if (await evalJs(expr)) return; } catch {}
+      await sleep(50);
+    }
+    throw new Error(`Timed out waiting for: ${expr}`);
+  }
+
+  async function close() {
+    try { ws.close(); } catch {}
+    killProc(proc);
+    const idx = procs.indexOf(proc);
+    if (idx >= 0) procs.splice(idx, 1);
+    await new Promise((resolve) => {
+      if (proc.exitCode !== null || proc.killed) return resolve();
+      proc.once('exit', resolve);
+      setTimeout(resolve, 1000);
+    });
+    try { rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+
+  return { evalJs, goto, waitFor, errors, close };
+}
+
+test('chromePath refuses regular Chrome apps and resolves Chrome for Testing headless shell', () => {
+  assert.throws(
+    () => chromePath({ CR_CHROME: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' }),
+    /Refusing to drive/,
+  );
+  assert.throws(
+    () => chromePath({ CR_CHROME: '/Applications/Chromium.app/Contents/MacOS/Chromium' }),
+    /Refusing to drive/,
+  );
+  if (existsSync(join(process.env.HOME || '', 'Developer/tools/chrome-for-testing')) || process.env.CR_CHROME) {
+    const bin = chromePath();
+    assert.match(bin, /chrome-headless-shell|chrome-for-testing/);
+    assert.ok(existsSync(bin));
+  }
+});
+
+test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race & #CODE redirects, and paste handling', async (t) => {
+  let bin;
+  try { bin = chromePath(); } catch (err) {
+    if (/No test browser/.test(err.message)) { t.skip(err.message); return; }
+    throw err;
+  }
+  const { server, base } = await serveRoot();
+  const browser = await launchBrowser(bin);
+  try {
+    // 1. Cross-origin #migrate handoff imports profile, scrubs hash, applies theme, and skips onboarding
+    const payload = {
+      version: 1,
+      active: 'p1',
+      profiles: {
+        p1: {
+          name: 'alex',
+          created: 100,
+          onboarded: true,
+          settings: { theme: 'frost', sound: false },
+          records: [{ mode: 'sprint', time: 19.25, wpm: 60, acc: 0.98, finesse: 0.92, faults: 1, turns: 48, at: 1000 }],
+        },
+      },
+    };
+    await browser.goto(`${base}/${encodeMigrationHash(payload)}`);
+    await browser.waitFor(`document.documentElement.dataset.theme === 'frost' && location.hash === ''`);
+    const rootState = await browser.evalJs(`({
+      theme: document.documentElement.dataset.theme,
+      hash: location.hash,
+      onboardingHidden: document.getElementById('onboarding').hidden,
+      profileBtn: document.getElementById('btn-profile').textContent,
+      stored: JSON.parse(localStorage.getItem('cubetype:profiles')),
+    })`);
+    assert.equal(rootState.theme, 'frost');
+    assert.equal(rootState.hash, '');
+    assert.equal(rootState.onboardingHidden, true);
+    assert.equal(rootState.profileBtn, 'alex');
+    assert.equal(rootState.stored.profiles.p1.records[0].time, 19.25);
+
+    // 2. Discreet race entry inside #profilepanel opens /race/
+    await browser.evalJs(`document.getElementById('btn-profile').click()`);
+    const panelState = await browser.evalJs(`({
+      open: !document.getElementById('profilepanel').hidden,
+      raceHref: document.getElementById('link-race').getAttribute('href'),
+      hasExport: !!document.getElementById('btn-export'),
+      hasImport: !!document.getElementById('btn-import'),
+    })`);
+    assert.deepEqual(panelState, { open: true, raceHref: 'race/', hasExport: true, hasImport: true });
+    await browser.evalJs(`document.getElementById('link-race').click()`);
+    await browser.waitFor(`location.pathname === '/race/' && document.body.dataset.view === 'start'`);
+
+    // 3. Pasting a full invite URL into #code (with real maxlength="8") extracts the code instead of "HTTPS"
+    const pastedCode = await browser.evalJs(`(() => {
+      const input = document.getElementById('code');
+      const dt = new DataTransfer();
+      dt.setData('text/plain', 'https://cube.arackal.org/race/#K7M2P9Q8');
+      input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return input.value;
+    })()`);
+    assert.equal(pastedCode, 'K7M2P9Q8');
+
+    // 4. Back link returns to Cube Type
+    await browser.evalJs(`document.querySelector('a.backlink').click()`);
+    await browser.waitFor(`location.pathname === '/' && !!document.getElementById('arena')`);
+
+    // 5. ?race redirects immediately to /race/
+    await browser.goto(`${base}/?race`);
+    await browser.waitFor(`location.pathname === '/race/' && document.body.dataset.view === 'start'`);
+
+    // 6. Legacy /#ABCD5 invite link redirects to /race/#ABCD5, pre-fills #code, and focuses #name
+    await browser.goto(`${base}/#ABCD5`);
+    await browser.waitFor(`location.pathname === '/race/' && location.hash === '#ABCD5' && document.getElementById('code').value === 'ABCD5'`);
+    const inviteState = await browser.evalJs(`({
+      code: document.getElementById('code').value,
+      focusedId: document.activeElement && document.activeElement.id,
+      quitOutsideResult: !document.getElementById('result').contains(document.getElementById('quit-race')),
+    })`);
+    assert.deepEqual(inviteState, { code: 'ABCD5', focusedId: 'name', quitOutsideResult: true });
+
+    assert.deepEqual(browser.errors, [], `Uncaught browser errors: ${browser.errors.join(' | ')}`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
