@@ -175,7 +175,14 @@ async function launchBrowser(bin) {
   return { evalJs, goto, waitFor, errors, close };
 }
 
-test('chromePath refuses regular Chrome apps and resolves Chrome for Testing headless shell', () => {
+test('chromePath uses CR_CHROME only, refuses regular Chrome apps, and contains no home-folder path', () => {
+  const helperSrc = readFileSync(new URL('./helpers/chrome.js', import.meta.url), 'utf8');
+  const testSrc = readFileSync(new URL('./browser.test.js', import.meta.url), 'utf8');
+  const localPathRe = new RegExp('Developer' + '/tools');
+  assert.doesNotMatch(helperSrc, localPathRe);
+  assert.doesNotMatch(helperSrc, /homedir\(/);
+  assert.doesNotMatch(testSrc, localPathRe);
+  assert.throws(() => chromePath({}), /Set CR_CHROME/);
   assert.throws(
     () => chromePath({ CR_CHROME: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' }),
     /Refusing to drive/,
@@ -184,9 +191,8 @@ test('chromePath refuses regular Chrome apps and resolves Chrome for Testing hea
     () => chromePath({ CR_CHROME: '/Applications/Chromium.app/Contents/MacOS/Chromium' }),
     /Refusing to drive/,
   );
-  if (existsSync(join(process.env.HOME || '', 'Developer/tools/chrome-for-testing')) || process.env.CR_CHROME) {
+  if (process.env.CR_CHROME) {
     const bin = chromePath();
-    assert.match(bin, /chrome-headless-shell|chrome-for-testing/);
     assert.ok(existsSync(bin));
   }
 });
@@ -194,7 +200,7 @@ test('chromePath refuses regular Chrome apps and resolves Chrome for Testing hea
 test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race & #CODE redirects, and paste handling', async (t) => {
   let bin;
   try { bin = chromePath(); } catch (err) {
-    if (/No test browser/.test(err.message)) { t.skip(err.message); return; }
+    if (/Set CR_CHROME/.test(err.message)) { t.skip(err.message); return; }
     throw err;
   }
   const { server, base } = await serveRoot();
