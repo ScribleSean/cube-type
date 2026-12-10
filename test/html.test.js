@@ -29,7 +29,10 @@ test('overlays fit the visible viewport, not the layout viewport', () => {
 
 test('the profile popover carries a discreet, styled link to the 1v1 race', () => {
   const html = readFileSync('index.html', 'utf8');
-  const panel = html.match(/<div id="profilepanel"[\s\S]*?<\/div>\s*\n\n/)?.[0] || '';
+  const start = html.indexOf('<div id="profilepanel"');
+  const next = html.indexOf('<div id="onboarding"', start);
+  assert.ok(start !== -1 && next > start, '#profilepanel exists before #onboarding');
+  const panel = html.slice(start, next);
   assert.match(panel, /<a id="link-race" class="plink" href="race\/">1v1 race<\/a>/);
   const css = readFileSync('styles.css', 'utf8');
   assert.match(css, /a:focus-visible\s*\{/);

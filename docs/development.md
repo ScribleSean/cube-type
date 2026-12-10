@@ -65,7 +65,7 @@ cube, making the move and turning back.
 
 ## 1v1 race network
 
-Solo cube·type makes no network requests beyond Google Fonts. The optional 1v1 race at `/race/` links two browsers directly over WebRTC (PeerJS). PeerJS's public broker is used to find the other player by room code, and Google's STUN server to find each browser's public address. When a direct link can't be made, the link may be relayed through Cloudflare's TURN service (`country-race-turn.scriblesean.workers.dev`). Times and the score go only between the two browsers; names and room state stay in the browser's localStorage.
+Solo cube·type makes no network requests beyond Google Fonts. The optional 1v1 race at `/race/` links two browsers directly over WebRTC (PeerJS). PeerJS's public broker is used to find the other player by room code, and Google's STUN server to find each browser's public address. When a direct link can't be made, the link may be relayed through Cloudflare's TURN service (`country-race-turn.scriblesean.workers.dev`). Times, scores and display names go only between the two browsers; saved names and room state stay in the browser's localStorage.
 
 ## Deploy
 
