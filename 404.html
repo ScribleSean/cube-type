@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Page not found · Cube Type</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script id="race-path-route">
+// Old invite links written as a path (/ABCD5) go to the race; anything else shows this page.
+(function () {
+  var s = location.pathname.replace(/^\/+|\/+$/g, '');
+  try { s = decodeURIComponent(s); } catch (e) {}
+  if (!/^[A-Za-z0-9-]+$/.test(s)) return;
+  var code = s.replace(/-/g, '').toUpperCase();
+  if (code.length >= 4 && code.length <= 8) location.replace('/race/#' + code);
+})();
+</script>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.5 system-ui, sans-serif; background: Canvas; color: CanvasText; }
+  main { padding: 2rem; text-align: center; }
+  h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Page not found</h1>
+  <p><a href="/">Play Cube Type</a> · <a href="/race/">1v1 race</a></p>
+</main>
+</body>
+</html>
