@@ -192,7 +192,7 @@ test('importData merges non-destructively with existing profiles, deduplicates r
   assert.equal(target.importData({ active: '__proto__', profiles: { __proto__: { name: 'evil' } } }).ok, false);
   assert.equal(target.active().records.length, 2);
 
-  // Merging overlapping profile id deduplicates matching records and adds new profiles
+  // Merging overlapping profile id deduplicates matching records, sorts chronologically, and adds new profiles
   const res = target.importData({
     active: 'p2',
     profiles: {
@@ -200,7 +200,7 @@ test('importData merges non-destructively with existing profiles, deduplicates r
         name: 'alex',
         created: 100,
         onboarded: true,
-        records: [{ ...run(20), at: 1000 }, { ...run(17), at: 3000 }],
+        records: [{ ...run(19), at: 500 }, { ...run(20), at: 1000 }, { ...run(17), at: 3000 }],
       },
       p2: {
         name: 'sam',
@@ -213,6 +213,6 @@ test('importData merges non-destructively with existing profiles, deduplicates r
   assert.equal(res.ok, true);
   assert.equal(target.list().length, 2);
   const p1 = target.list().find((p) => p.id === 'p1');
-  assert.deepEqual(p1.records.map((r) => r.time), [20, 22, 17]);
+  assert.deepEqual(p1.records.map((r) => r.time), [19, 20, 22, 17]);
   assert.equal(target.active().id, 'p2');
 });

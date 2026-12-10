@@ -225,8 +225,9 @@
   }
   function stop() {
     clearInterval(hb); resetTimer();
-    try { conn && conn.close(); peer && peer.destroy(); } catch {}
+    const c = conn, p = peer;
     peer = conn = null;
+    try { c && c.close(); p && p.destroy(); } catch {}
   }
 
   // ---------- my actions ----------
@@ -252,6 +253,7 @@
   const overSettled = () => Date.now() - overAt > 500;
   function parseJoinCode(raw) {
     const s = String(raw || "").trim();
+    if (!s.includes("#") && s.includes("://")) return "";
     const part = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
     const c = normCode(part);
     return c.length >= 4 ? c : "";
@@ -262,6 +264,12 @@
   $("host").onclick = () => { saveName(); const c = L.newRoom(); store.del(seatKey(c)); start(c, true); };
   $("join").onclick = () => { const c = parseJoinCode($("code").value); if (!c) { $("code").focus(); return; } saveName(); start(c, !!store.get(hostKey(c), null)); };
   $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("join").click(); });
+  $("code").addEventListener("paste", (e) => {
+    const c = parseJoinCode(e.clipboardData && e.clipboardData.getData("text"));
+    if (!c) return;
+    e.preventDefault();
+    $("code").value = c;
+  });
   $("name").addEventListener("keydown", (e) => { if (e.key === "Enter" && parseJoinCode($("code").value)) $("join").click(); });
   function saveName() { store.set("sb:name", myName()); }
   $("name").value = String(store.get("sb:name", "") || "").slice(0, 20);

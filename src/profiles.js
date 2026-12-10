@@ -92,6 +92,7 @@ function mergeRecords(existing, incoming) {
     const k = recordKey(r);
     if (!seen.has(k)) { seen.add(k); merged.push(r); }
   }
+  merged.sort((a, b) => (a.at || 0) - (b.at || 0));
   if (merged.length > HISTORY_LIMIT) merged.splice(0, merged.length - HISTORY_LIMIT);
   return merged;
 }

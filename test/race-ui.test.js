@@ -789,11 +789,41 @@ test('join enforces 4-8 char codes, accepts pasted invite URLs, and Enter in #na
   assert.equal(c1.ctx.raceState().code, '', '3-char code must not join');
   assert.equal(c1.doc.activeElement, c1.$('code'));
 
-  // Pasting a full invite URL joins the room code after #
-  c1.$('code').value = 'https://cube.arackal.org/race/#K7M2P9Q8';
+  // Pasting a full invite URL into #code extracts the code via paste handler (avoiding maxlength=8 -> "HTTPS")
+  let pastePrevented = false;
+  c1.$('code').dispatchEvent('paste', {
+    clipboardData: { getData: () => 'https://cube.arackal.org/race/#K7M2P9Q8' },
+    preventDefault() { pastePrevented = true; },
+  });
+  assert.equal(pastePrevented, true);
+  assert.equal(c1.$('code').value, 'K7M2P9Q8');
   c1.$('join').click();
   await flush();
   assert.equal(c1.ctx.raceState().code, 'K7M2P9Q8');
+
+  // Truncated scheme like "https://" must never be accepted as room "HTTPS"
+  const cScheme = createClient({ bus });
+  cScheme.$('code').value = 'https://';
+  cScheme.$('join').click();
+  await flush();
+  assert.equal(cScheme.ctx.raceState().code, '', 'truncated https:// must not join room HTTPS');
+
+  // Leaving a connected guest room via stop() must not fire dropped() or schedule a stray redial
+  const busStop = new PeerBus();
+  const hostClock = createFakeClock();
+  const guestClock = createFakeClock();
+  const hStop = createClient({ bus: busStop, clock: hostClock, rngSeed: 91 });
+  hStop.$('name').value = 'H';
+  hStop.$('host').click();
+  await flush();
+  const stopCode = hStop.ctx.raceState().code;
+  const gStop = createClient({ bus: busStop, clock: guestClock, hash: `#${stopCode}`, local: { 'sb:name': JSON.stringify('G') }, rngSeed: 92 });
+  await flush();
+  guestClock.advance(600);
+  gStop.$('quit-race').click();
+  await flush();
+  assert.equal(gStop.$('conn').hidden, true, 'leaving as guest must not flash dropped status');
+  assert.equal(guestClock.activeCount(), 0, 'leaving as guest must not schedule a stray reconnect timer');
 
   // First-time invite link: Enter in #name submits join when #code is pre-filled
   const c2 = createClient({ bus, hash: '#ABCD5' });
