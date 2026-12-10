@@ -7,7 +7,7 @@
   const okRound = (r) => Number.isInteger(r) && r >= 1 && r <= 999;
   const okMs = (ms) => Number.isInteger(ms) && ms > 0 && ms < MAX_MS;
   const okPen = (p) => p === 0 || p === 2 || p === "dnf";
-  const cleanName = (n) => String(n == null ? "" : n).replace(/\s+/g, " ").trim().slice(0, 20);
+  const cleanName = (n) => (typeof n === "string" ? n : "").replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, 20);
   const effective = (s) => (!s ? null : s.pen === "dnf" ? Infinity : s.ms + (s.pen === 2 ? 2000 : 0));
 
   function create(hostUid, hostName) {
@@ -78,7 +78,7 @@
     if (!v || typeof v !== "object") return null;
     const { game, round, players, names, solves, ready: rd, rematch: rm } = v;
     if (!Number.isInteger(game) || game < 1 || game > 9999 || !okRound(round)) return null;
-    if (!Array.isArray(players) || players.length !== 2 || !okUid(players[0]) || !(players[1] === null || okUid(players[1]))) return null;
+    if (!Array.isArray(players) || players.length !== 2 || !okUid(players[0]) || !(players[1] === null || (okUid(players[1]) && players[1] !== players[0]))) return null;
     const ps = players.filter(Boolean);
     const out = { game, round, players: [players[0], players[1]], names: {}, solves: {}, ready: {}, rematch: {} };
     for (const p of ps) out.names[p] = cleanName(names && names[p]);

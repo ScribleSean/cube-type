@@ -803,3 +803,130 @@ test('join enforces 4-8 char codes, accepts pasted invite URLs, and Enter in #na
   await flush();
   assert.equal(c2.ctx.raceState().code, 'ABCD5');
 });
+
+test('untrusted peer payloads cannot crash handlers, spoof live state, or spoof guest match state', async () => {
+  const bus = new PeerBus();
+  const clock = createFakeClock();
+
+  const host = createClient({ bus, clock, rngSeed: 51 });
+  host.$('name').value = 'Host';
+  host.$('host').click();
+  await flush();
+  const code = host.ctx.raceState().code;
+
+  const guest = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: { 'sb:name': JSON.stringify('Guest') },
+    rngSeed: 52,
+  });
+  await flush();
+
+  const guestConn = [...guest.createdPeers[0]._conns][0];
+  const hostConn = [...host.createdPeers[0]._conns][0];
+  const guestUid = JSON.parse(guest.localStorage.getItem('sbr:id'));
+
+  // 1. Hostile non-string objects in live/name must not throw on host
+  assert.doesNotThrow(() => {
+    guestConn.send({ t: 'live', live: { toString: null, valueOf: null } });
+    guestConn.send({ t: 'name', name: { toString: null, valueOf: null } });
+  });
+
+  // 2. Spoofing live: "done" or huge strings must not set Done or arbitrary dataset.state
+  guestConn.send({ t: 'live', live: 'done' });
+  assert.notEqual(host.$('op-state').textContent, 'Done');
+  guestConn.send({ t: 'live', live: 'x'.repeat(200) });
+  assert.notEqual(host.$('op-state').dataset.state, 'x'.repeat(200));
+
+  // Valid allowlisted live states still work
+  guestConn.send({ t: 'live', live: 'solving' });
+  assert.equal(host.$('op-state').textContent, 'Solving');
+
+  // 3. Malicious host state with players:[guestUid, null] or [guestUid, guestUid] or hostile live must not crash or kick guest to lobby
+  assert.doesNotThrow(() => {
+    hostConn.send({ t: 'state', m: { game: 1, round: 1, players: [guestUid, null], names: {}, solves: {}, ready: {}, rematch: {} }, live: 'ready' });
+    hostConn.send({ t: 'state', m: { game: 1, round: 1, players: [guestUid, guestUid], names: {}, solves: {}, ready: {}, rematch: {} }, live: 'ready' });
+    hostConn.send({ t: 'state', m: { game: 1, round: 1, players: [JSON.parse(host.localStorage.getItem('sbr:id')), guestUid], names: { [guestUid]: { toString: null, valueOf: null } }, solves: {}, ready: {}, rematch: {} }, live: { toString: null, valueOf: null } });
+  });
+  assert.equal(guest.doc.body.dataset.view, 'race');
+
+  // 4. Stale rematch game id is ignored by host
+  // Play 3 fast wins for host so match reaches over
+  const finish = async (hMs, gMs) => {
+    host.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 1 });
+    clock.advance(350);
+    host.ctx.dispatch('pointerup', { pointerId: 1 });
+    clock.advance(hMs);
+    host.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 1 });
+    host.ctx.dispatch('pointerup', { pointerId: 1 });
+    await flush();
+    guest.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 2 });
+    clock.advance(350);
+    guest.ctx.dispatch('pointerup', { pointerId: 2 });
+    clock.advance(gMs);
+    guest.$('pad').dispatchEvent('pointerdown', { button: 0, pointerId: 2 });
+    guest.ctx.dispatch('pointerup', { pointerId: 2 });
+    await flush();
+  };
+  await finish(1000, 2000); clock.advance(600); host.$('next').click(); guest.$('next').click(); await flush();
+  await finish(1000, 2000); clock.advance(600); host.$('next').click(); guest.$('next').click(); await flush();
+  await finish(1000, 2000);
+  assert.equal(host.doc.body.dataset.view, 'over');
+  guestConn.send({ t: 'rematch', game: 99 }); // wrong game number
+  await flush();
+  assert.equal(host.$('rematch').textContent, 'Rematch', 'wrong game rematch must be ignored');
+});
+
+test('replacing an active connection does not trigger a spurious dropped() status, and Infinity ttl refreshes normally', async () => {
+  const bus = new PeerBus();
+  const clock = createFakeClock();
+  let relayFetches = 0;
+  const host = createClient({
+    bus,
+    clock,
+    rngSeed: 61,
+    session: {},
+    fetchImpl: async () => {
+      relayFetches++;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ttl: Infinity,
+          iceServers: [{ urls: 'turns:relay.example:443', username: 'u', credential: 'p' }],
+        }),
+      };
+    },
+  });
+  host.$('name').value = 'Host';
+  host.$('host').click();
+  await flush();
+  const code = host.ctx.raceState().code;
+
+  const guest = createClient({
+    bus,
+    clock,
+    hash: `#${code}`,
+    local: { 'sb:name': JSON.stringify('Guest') },
+    rngSeed: 62,
+  });
+  await flush();
+
+  // Guest opens a second connection while the first is still open (e.g., network handover)
+  const guestUid = JSON.parse(guest.localStorage.getItem('sbr:id'));
+  const guestKey = JSON.parse(guest.localStorage.getItem(`sbr:key:${code}`));
+  const replacement = guest.createdPeers[0].connect(`cube-race-${code}`);
+  await flush();
+  replacement.send({ t: 'hello', uid: guestUid, key: guestKey, name: 'Guest' });
+  await flush();
+  assert.equal(host.$('conn').hidden, true, 'replacing connection must not flash disconnected status');
+  assert.equal(host.$('conn').textContent, '');
+
+  // Infinity ttl must fall back to 7200s, so advancing past 3600s triggers a refresh
+  assert.equal(relayFetches, 1);
+  clock.advance(4000 * 1000);
+  void host.createdPeers[0].opts.config.iceServers;
+  await flush();
+  assert.equal(relayFetches, 2, 'Infinity ttl should fall back to default 7200s TTL');
+});

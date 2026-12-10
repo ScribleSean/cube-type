@@ -36,7 +36,7 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       const body = await r.json(), servers = cleanServers(body);
       if (!servers.some((x) => x.urls.some((u) => u.startsWith("turn")))) throw new Error("no relay in the reply");
-      relay = { servers, at: Date.now(), ttl: typeof body.ttl === "number" && body.ttl > 60 ? body.ttl : 7200 };
+      relay = { servers, at: Date.now(), ttl: typeof body.ttl === "number" && Number.isFinite(body.ttl) && body.ttl > 60 ? body.ttl : 7200 };
     } catch { failedAt = Date.now(); } finally { clearTimeout(t); }
   }
   // PeerJS reads this on every new link, so a page open for hours gets fresh credentials
@@ -62,6 +62,8 @@
   }
   const seatKey = (c) => "sbr:seat:" + c;   // host only: the secret the guest joined with
   const normCode = (c) => L.normRoom(c).slice(0, 8);
+  const PEER_LIVE = new Set(["ready", "inspecting", "solving"]);
+  const cleanLive = (v) => (typeof v === "string" && PEER_LIVE.has(v) ? v : "");
 
   // ---------- state ----------
   let code = "", isHost = false, m = null;   // m: the match, as the host last had it
@@ -105,8 +107,9 @@
       const ok = typeof d.key === "string" && /^[a-z0-9]{24}$/.test(d.key) && (!seat || (seat.uid === d.uid && seat.key === d.key));
       const next = ok ? R.join(m, d.uid, d.name) : null;
       if (!next) { try { c.send({ t: "full" }); } catch {} setTimeout(() => c.close(), 500); return; }
-      if (conn) try { conn.close(); } catch {}
+      const prev = conn;
       conn = c; heard = opHeard = Date.now(); opLive = "";
+      if (prev) try { prev.close(); } catch {}
       if (!seat) store.set(seatKey(code), { uid: d.uid, key: d.key });
       m = next; hostSave(); status(""); sendState(); render();
       return;
@@ -115,9 +118,9 @@
     const op = m.players[1];
     if (d.t === "solve") { if (d.game === m.game) hostApply(R.solve(m, op, d.round, d.ms, d.pen)); }
     else if (d.t === "ready") hostApply(R.ready(m, op, d.round));
-    else if (d.t === "rematch") hostApply(R.rematch(m, op));
+    else if (d.t === "rematch") { if (d.game === m.game) hostApply(R.rematch(m, op)); }
     else if (d.t === "name") hostApply(R.rename(m, op, d.name));
-    else if (d.t === "live") { opLive = String(d.live || ""); render(); }
+    else if (d.t === "live") { opLive = cleanLive(d.live); render(); }
   }
 
   // ---------- guest ----------
@@ -137,8 +140,9 @@
     const c = peer.connect(PREFIX + code, { reliable: true });
     if (!c) return;
     c.on("open", () => {
-      if (conn && conn !== c) try { conn.close(); } catch {}
+      const prev = conn;
       conn = c; heard = opHeard = Date.now(); status("");
+      if (prev && prev !== c) try { prev.close(); } catch {}
       c.send({ t: "hello", uid: me, key: secretFor(code), name: myName() });
       if (pending) c.send(pending);
       if (asked) c.send(asked);
@@ -154,8 +158,8 @@
     if (d.t === "full") { conn = null; stop(); status("This race already has two players."); render(); return; }
     if (d.t !== "state") return;
     const next = R.clean(d.m);
-    if (!next || !next.players.includes(me)) return;
-    m = next; opLive = String(d.live || "");
+    if (!next || next.players[1] !== me) return;
+    m = next; opLive = cleanLive(d.live);
     if (pending && (m.game !== pending.game || m.round !== pending.round || (m.solves[pending.round] || {})[me])) { pending = null; store.del("sbr:pending:" + code); }
     if (asked && (asked.t === "ready" ? m.round !== asked.round || m.ready[me] : m.game !== asked.game || m.rematch[me])) asked = null;
     render();
@@ -214,7 +218,7 @@
   const myName = () => R.cleanName($("name").value) || "";
   const opUid = () => (m ? R.opponent(m, me) : null);
   const opName = () => (m && opUid() && m.names[opUid()]) || "Opponent";
-  const mySolve = (r) => (m && (m.solves[r] || {})[me]) || (pending && pending.round === r ? { ms: pending.ms, pen: pending.pen } : null);
+  const mySolve = (r) => (m && (m.solves[r] || {})[me]) || (pending && m && pending.game === m.game && pending.round === r ? { ms: pending.ms, pen: pending.pen } : null);
   // The guest's Next or Rematch is kept until the host's match shows it, and sent again after a reconnect
   let asked = null;
   function act(msg, apply) {

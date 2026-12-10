@@ -262,3 +262,13 @@ test('clean rejects malformed payloads and strips future rounds, bad solves, and
     rematch: { [HOST]: true },
   });
 });
+
+test('cleanName and clean reject non-string objects, strip control/BiDi chars, and reject duplicate players', () => {
+  const hostile = { toString: null, valueOf: null };
+  assert.equal(R.cleanName(hostile), '');
+  assert.equal(R.cleanName(12345), '');
+  assert.equal(R.cleanName('A\u0000\u0007B\u202eC\u2066D'), 'ABCD');
+  assert.equal(R.clean({ game: 1, round: 1, players: [HOST, HOST], names: {} }), null);
+  const cleaned = plain(R.clean({ game: 1, round: 1, players: [HOST, GUEST], names: { [HOST]: hostile, [GUEST]: 'ok' } }));
+  assert.deepEqual(cleaned.names, { [HOST]: '', [GUEST]: 'ok' });
+});
