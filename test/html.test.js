@@ -26,3 +26,12 @@ test('overlays fit the visible viewport, not the layout viewport', () => {
   assert.match(rule, /height: var\(--app-h, 100dvh\)/);
   assert.doesNotMatch(rule, /inset: 0;/);
 });
+
+test('the profile popover carries a discreet, styled link to the 1v1 race', () => {
+  const html = readFileSync('index.html', 'utf8');
+  const panel = html.match(/<div id="profilepanel"[\s\S]*?<\/div>\s*\n\n/)?.[0] || '';
+  assert.match(panel, /<a id="link-race" class="plink" href="race\/">1v1 race<\/a>/);
+  const css = readFileSync('styles.css', 'utf8');
+  assert.match(css, /a:focus-visible\s*\{/);
+  assert.match(css, /\.plink\s*\{[^}]*text-decoration:\s*none/);
+});

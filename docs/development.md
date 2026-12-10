@@ -1,7 +1,8 @@
 # Development
 
-The game is plain HTML, CSS and ES modules, with no build step and no dependencies. `vendor/three.min.js`
+The game is plain HTML, CSS and ES modules, with no build step and no npm dependencies. `vendor/three.min.js`
 is three.js r128 (MIT), copied from cdnjs. Its sha512 matches the SRI hash that cdnjs publishes.
+`vendor/peerjs.min.js` is PeerJS (MIT, license in `vendor/peerjs-LICENSE`), used only by the 1v1 race at `/race/`.
 
 ## Run
 
@@ -36,11 +37,13 @@ intro, overlays and word line with stubbed DOM objects.
 | `src/storage.js` | localStorage reads and writes that catch errors |
 | `src/keys.js` | Where a key press goes: the game, the menu bar or the browser |
 | `src/brand.js` | Logo marks and the favicon (`?logo=cube`, `caret` or `turn` previews one) |
+| `src/race-route.js` | Routes `?race` and legacy `#CODE` invite links to `race/` |
 | `src/drill.js` | Drill move picker |
 | `src/sound.js` | Synthesized sounds |
 | `src/scene.js` | three.js cube, animation, arrows, cameras, swipes |
 | `src/ui/*.js` | Board, word stream, typed-word echo, HUD, panels, overlays, intro |
 | `src/game.js` | Modes, typing and flow; the entry point |
+| `race/` | Standalone 1v1 cube race (`/race/`): same scramble, live WebRTC timer race, first to 3 wins |
 
 The logic modules (`cube`, `picker`, `finesse`, `stats`, `typing`) don't touch the DOM, so they run under Node.
 
@@ -59,6 +62,10 @@ The player frame handles camera views. If you look from the back-right, the face
 world R, so the game calls it F. `toWorld(move, k)` translates a move, where `k` is the number of
 quarter turns about the vertical axis. A test checks that a translated move equals turning the whole
 cube, making the move and turning back.
+
+## 1v1 race network
+
+Solo cube·type makes no network requests beyond Google Fonts. The optional 1v1 race at `/race/` links two browsers directly over WebRTC (PeerJS). PeerJS's public broker is used to find the other player by room code, and Google's STUN server to find each browser's public address. When a direct link can't be made, the link may be relayed through Cloudflare's TURN service (`country-race-turn.scriblesean.workers.dev`). Times and the score go only between the two browsers; names and room state stay in the browser's localStorage.
 
 ## Deploy
 
