@@ -538,6 +538,17 @@
   }
   // Read-only connection state, for debugging
   window.raceState = () => ({ code, isHost, linked: !!(conn && conn.open), peer: peer && { open: peer.open, disconnected: peer.disconnected, destroyed: peer.destroyed }, round: m && m.round, view: view() });
+  // Read-only: the finished match as the share card needs it (names and each decided round's times). It stays in the page.
+  window.raceResult = () => {
+    if (!m || !R.champion(m)) return null;
+    const op = opUid(), rounds = [];
+    for (let i = 1; i <= m.round; i++) {
+      const o = R.outcome(m, i); if (!o.done) continue;
+      const s = m.solves[i] || {};
+      rounds.push({ times: [o.times[me], o.times[op]], plus: [(s[me] || {}).pen === 2, (s[op] || {}).pen === 2] });
+    }
+    return { names: [m.names[me] || "", m.names[op] || ""], rounds };
+  };
   window.addEventListener("hashchange", () => { if (!running()) fromHash(); });
   render();
   fromHash();
