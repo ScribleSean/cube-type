@@ -42,7 +42,7 @@ const pngOf = (canvas) => new Promise((resolve) => (canvas.toBlob ? canvas.toBlo
 export function createShare({ host, getModel, getTheme = () => DEFAULT_THEME, words = {}, nav = globalThis.navigator, doc = globalThis.document }) {
   const say = { ...WORDS, ...words };
   const part = (name) => host.querySelector(`[data-share="${name}"]`);
-  let sizeKey = 'wide', model = null, file = null, drawn = 0;
+  let sizeKey = 'wide', model = null, file = null, drawn = 0, sending = false;
 
   const fileName = () => `${model.file}-${SIZES[sizeKey].width}x${SIZES[sizeKey].height}.png`;
   // Can this device's share sheet take an image file?
@@ -57,9 +57,16 @@ export function createShare({ host, getModel, getTheme = () => DEFAULT_THEME, wo
     canvas.dataset.size = sizeKey;
     canvas.setAttribute('aria-label', model.alt);
     host.querySelectorAll('[data-share="size"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === sizeKey)));
-    // Made ahead of the tap, so sharing starts while the browser still counts the tap as the user's.
+    // The PNG is made ahead of the tap, and the button waits for it: a share sheet only opens straight
+    // from a tap, so the tap must not have to wait for the picture.
     file = null;
-    pngOf(canvas).then((blob) => { if (blob && turn === drawn) file = new File([blob], fileName(), { type: 'image/png' }); });
+    part('send').disabled = true;
+    pngOf(canvas).then((blob) => {
+      if (turn !== drawn) return;
+      if (!blob) return status(say.failed);
+      file = new File([blob], fileName(), { type: 'image/png' });
+      part('send').disabled = false;
+    });
   }
 
   function open() {
@@ -88,25 +95,22 @@ export function createShare({ host, getModel, getTheme = () => DEFAULT_THEME, wo
     a.href = url;
     a.download = f.name;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const timer = setTimeout(() => URL.revokeObjectURL(url), 30000); // slow browsers read the link well after the click
+    timer?.unref?.();
     part('copy').hidden = false;
     status(`${say.saved} · ${f.name}`);
   }
 
   async function send() {
-    if (!model) return;
-    let f = file;
-    if (!f) {
-      const blob = await pngOf(part('card'));
-      if (!blob || !model) return status(say.failed);
-      f = new File([blob], fileName(), { type: 'image/png' });
-    }
+    const f = file;
+    if (!model || !f || sending) return;
     if (sharesFiles()) {
+      sending = true; // a second tap while the sheet is up would be refused, and must not become a download
       try { await nav.share({ files: [f], title: 'cube·type', text: model.site }); return; } catch (err) {
         if (err && err.name === 'AbortError') return; // the share sheet was closed
-      }
+      } finally { sending = false; }
     }
-    download(f);
+    if (model) download(f);
   }
 
   async function copy() {

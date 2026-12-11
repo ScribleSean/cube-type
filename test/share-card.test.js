@@ -29,9 +29,9 @@ const texts = (placed) => placed.map((p) => p.text);
 
 test('times read as the results screens show them', () => {
   assert.equal(formatSeconds(24.314), '24.31');
-  assert.equal(formatSeconds(12.826), '12.83', 'solo times round, like the results sheet');
-  assert.equal(formatSeconds(243.5), '4:03.50');
-  assert.equal(formatSeconds(59.999), '1:00.00');
+  assert.equal(formatSeconds(12.826), (12.826).toFixed(2), 'solo times are written as the results sheet writes them');
+  assert.equal(formatSeconds(243.5), '243.50', 'a solo time over a minute stays in seconds, as on the sheet');
+  assert.equal(formatSeconds(59.999), '60.00');
   for (const bad of [0, -1, NaN, Infinity, null, undefined, '12']) assert.equal(formatSeconds(bad), 'DNF');
   assert.equal(formatMs(11009), '11.00', 'race times are cut to hundredths, like the race timer');
   assert.equal(formatMs(61230), '1:01.23');
@@ -52,7 +52,7 @@ test('a sprint card carries the time, wpm, moves, mode and the site address', ()
 
 test('zen and drill cards show their own numbers; missing numbers become a dash, a missing time a DNF', () => {
   const zen = soloCard({ mode: 'zen', time: 243.5, solves: 7, wpm: 48, acc: 0.96 });
-  assert.equal(zen.hero.value, '4:03.50');
+  assert.equal(zen.hero.value, '243.50');
   assert.deepEqual(zen.stats.map((s) => `${s.label} ${s.value}`), ['solves 7', 'wpm 48', 'acc 96%']);
   const drill = soloCard({ mode: 'drill', rate: 71.4, done: 120, wpm: 55, acc: 0.99 });
   assert.deepEqual(drill.hero, { label: 'moves / min', value: '71' });
@@ -284,6 +284,7 @@ test('share: with file sharing, the button hands the PNG to the share sheet and 
   assert.equal(p.parts.panel.hidden, false);
   assert.equal(p.parts.open.attrs['aria-expanded'], 'true');
   assert.equal(p.parts.send.textContent, 'share image');
+  assert.equal(p.parts.send.disabled, false, 'the button is ready once the PNG is');
   assert.equal(p.parts.copy.hidden, true);
   assert.deepEqual([p.parts.card.width, p.parts.card.height], [1200, 630]);
   assert.equal(p.parts.card.attrs['aria-label'], CARDS.sprint.alt);
@@ -338,6 +339,38 @@ test('share: a closed share sheet does nothing more, a failed one falls back to 
   assert.equal(p.parts.copy.hidden, false);
   await p.click(p.parts.copy);
   assert.equal(p.parts.status.textContent, 'https://cube.arackal.org/');
+});
+
+test('share: the button waits for the PNG, and a second tap while the share sheet is up does nothing', async () => {
+  const p = panelHost(), links = [], shared = [];
+  let finish, release;
+  p.parts.card.toBlob = (done) => { finish = () => done({ size: 9 }); };
+  const nav = { canShare: () => true, share: (d) => { shared.push(d); return new Promise((r) => { release = r; }); } };
+  createShare({ host: p.host, getModel: () => CARDS.sprint, nav, doc: anchors(links) });
+  await p.click(p.parts.open);
+  assert.equal(p.parts.send.disabled, true);
+  await p.click(p.parts.send);
+  assert.equal(shared.length, 0, 'nothing is shared before the picture exists');
+  finish();
+  await p.click(p.parts.send);
+  await p.click(p.parts.send);
+  assert.equal(p.parts.send.disabled, false);
+  assert.equal(shared.length, 1);
+  release();
+  await new Promise((r) => setImmediate(r));
+  await p.click(p.parts.send);
+  assert.equal(shared.length, 2, 'once the sheet is closed the button works again');
+  assert.equal(links.length, 0);
+  release();
+});
+
+test('share: if the PNG cannot be made, the status says so and the button stays off', async () => {
+  const p = panelHost();
+  p.parts.card.toBlob = (done) => done(null);
+  createShare({ host: p.host, getModel: () => CARDS.sprint, nav: {}, doc: {} });
+  await p.click(p.parts.open);
+  assert.equal(p.parts.send.disabled, true);
+  assert.equal(p.parts.status.textContent, 'could not make the image');
 });
 
 test('share: with no result on screen the panel stays shut', async () => {

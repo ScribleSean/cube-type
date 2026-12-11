@@ -239,6 +239,8 @@ test('real Chrome for Testing: the share card on the solo results sheet and the 
     assert.deepEqual(await browser.evalJs(`[...document.querySelectorAll('#results [data-share="size"]')].map((b) => b.getAttribute('aria-pressed'))`), ['false', 'true']);
 
     // This browser has no share sheet for files: the button saves the PNG and Copy link is offered.
+    // The button is off until the picture is ready.
+    await browser.waitFor(`!document.querySelector('#results [data-share="send"]').disabled`);
     const saved = await browser.evalJs(`(async () => {
       const taken = [];
       HTMLAnchorElement.prototype.click = function () { taken.push({ name: this.download, href: this.href }); };

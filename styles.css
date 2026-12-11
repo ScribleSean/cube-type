@@ -318,6 +318,7 @@ footer { flex: none; color: var(--sub); font-size: .7rem; padding: 4px var(--gut
 .share-panel { margin-top: 12px; padding: 12px; background: var(--bg-alt); border-radius: var(--r); display: grid; gap: 10px; justify-items: start; }
 .share-sizes, .share-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .share-panel button { background: var(--bg); border: 0; color: var(--text); font-size: .8rem; padding: 8px 12px; border-radius: calc(var(--r) - 2px); cursor: pointer; }
+.share-panel button:disabled { opacity: .5; cursor: default; }
 .share-panel button span { color: var(--sub); font-family: var(--font-words); margin-left: 4px; }
 .share-panel button[aria-pressed="true"] { color: var(--main); box-shadow: inset 0 0 0 1px var(--main); }
 .share-actions [data-share="send"] { color: var(--bg); background: var(--main); font-weight: 500; }

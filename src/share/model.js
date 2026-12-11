@@ -10,13 +10,13 @@ const okTime = (s) => typeof s === 'number' && Number.isFinite(s) && s > 0;
 const count = (n) => (Number.isFinite(n) && n >= 0 ? String(Math.round(n)) : DASH);
 const percent = (x) => (Number.isFinite(x) ? Math.round(x * 100) + '%' : DASH);
 
-// A minute or more reads as m:ss.cc.
+// Hundredths of a second as the race timer writes them: a minute or more reads as m:ss.cc.
 function clock(cs) {
   const m = Math.floor(cs / 6000), s = ((cs % 6000) / 100).toFixed(2);
   return m ? `${m}:${s.padStart(5, '0')}` : s;
 }
-// Solo times round to hundredths, as the results screen shows them.
-export const formatSeconds = (s) => (okTime(s) ? clock(Math.round(s * 100)) : 'DNF');
+// Solo times are seconds to two places, exactly as the results sheet shows them (75.23, not 1:15.23).
+export const formatSeconds = (s) => (okTime(s) ? s.toFixed(2) : 'DNF');
 // Race times are cut to hundredths, not rounded, as the race timer shows them.
 export function formatMs(ms) {
   if (ms == null) return DASH;
