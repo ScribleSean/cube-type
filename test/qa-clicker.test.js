@@ -82,6 +82,26 @@ test('QA clicker reports one deliberate bug of each kind, follows only same-orig
   }
 });
 
+test('QA clicker splits the time cap so the desktop pass still runs when the mobile pass is cut short', async (t) => {
+  const bin = browserOrSkip(t);
+  if (!bin) return;
+  const { server, base } = await serveFixture();
+  try {
+    // About 1 s per action: 4 s is too little for the clean page's 12 actions at both sizes.
+    const rep = await runClicker(`${base}/clean.html`, { bin, procs, maxTime: 4 });
+    const md = toMarkdown(rep);
+    assert.deepEqual(rep.coverage.map((c) => c.viewport), ['390x844', '1280x800'], md);
+    for (const c of rep.coverage) {
+      assert.ok(c.pages >= 1 && c.actions >= 1, `${c.viewport} got no time: ${JSON.stringify(rep.coverage)}`);
+      assert.equal(c.complete, false, `${c.viewport} should have been cut short`);
+    }
+    assert.equal(rep.limits.hit.time, true);
+    assert.match(md, /\| 1280x800 \| \d+ \| \d+ \| stopped at its share of the time cap \|/);
+  } finally {
+    server.close();
+  }
+});
+
 test('QA clicker finds nothing on a clean page', async (t) => {
   const bin = browserOrSkip(t);
   if (!bin) return;
