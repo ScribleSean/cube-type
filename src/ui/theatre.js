@@ -396,7 +396,7 @@ export function createTheatre({ scene, onClose = () => {}, win = window }) {
     get open() { return !!root && !root.hidden; },
 
     // Replays a trace that has already passed the strict parser. `own` marks the sprint just played here.
-    play(nextTrace, { own: isOwn = false } = {}) {
+    watch(nextTrace, { own: isOwn = false } = {}) {
       const nextPayload = encode(nextTrace);
       if (!nextPayload) return this.fail('There is no replay here.');
       show();

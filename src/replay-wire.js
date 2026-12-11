@@ -14,7 +14,7 @@ function openFromLink() {
   const payload = fromHash(location.hash);
   if (payload === null || !theatre) return;
   const res = decode(payload);
-  if (res.ok) theatre.play(res.trace); else theatre.fail(res.error);
+  if (res.ok) theatre.watch(res.trace); else theatre.fail(res.error);
 }
 
 window.cubeReplay = {
@@ -30,7 +30,7 @@ window.cubeReplay = {
     document.getElementById('results')?.addEventListener('click', (e) => {
       if (!e.target.closest('[data-act="replay"]')) return;
       const trace = recorder.last();
-      if (trace) theatre.play(trace, { own: true });
+      if (trace) theatre.watch(trace, { own: true });
     });
     window.addEventListener('hashchange', openFromLink);
     openFromLink();
