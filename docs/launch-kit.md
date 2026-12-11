@@ -86,7 +86,7 @@ change either. The caption lines are the ones in `marketing/captions/`.
 
 ### 4. Race a friend
 
-- **Clip:** `race-portrait.mp4` (1080x1920) or `race-landscape.mp4` (1920x1080), about 16 s.
+- **Clip:** `race-portrait.mp4` (1080x1920) or `race-landscape.mp4` (1920x1080), about 15 s.
   `npm run capture -- race`
 - **Hook (0 to 2 s):** two screens. On the first, a name is typed and "Start a race" is clicked. A
   room code appears.
@@ -97,12 +97,12 @@ change either. The caption lines are the ones in `marketing/captions/`.
 | 1.5 to 4 | Second screen: name, the code, Join. |
 | 4 to 5.5 | Both screens show the same scramble and a 0–0 score. |
 | 5.5 to 6 | Both hold the timer pad and let go. Both timers start. |
-| 6 to 13.5 | Timers run. The first player stops, then the second. Each screen shows the other's state: Solving, then Done. |
-| 13.5 to 16 | The round result on both screens: both times, the faster one marked, and the score at 1–0. |
+| 6 to 13 | Timers run. The first player stops, then the second. Each screen shows the other's state: Solving, then Done. |
+| 13 to 15 | The round result on both screens: both times, the faster one marked, and the score at 1–0. |
 
 - **Captions:** "Start a race and send the code." (0.4 to 3.4) · "You both get the same scramble."
   (3.9 to 6.0) · "Hold, let go, solve." (6.3 to 11.0) · "First to 3 rounds wins.
-  cube.arackal.org/race" (13.2 to the end)
+  cube.arackal.org/race" (13.0 to the end)
 - **Call to action:** Send a friend the code: cube.arackal.org/race
 - **Say in the post:** the race is for real cubes. Both players scramble their own cube and time
   the solve. The times in this clip are a scripted demo.
@@ -117,8 +117,8 @@ change either. The caption lines are the ones in `marketing/captions/`.
   done
   ```
 
-  The six clips are frame for frame the same solve, so you can cut from one to the next at any
-  point and the typing carries on. About 17 s.
+  The six runs share a seed, so they type the same words at the same moments. You can cut from
+  one to the next at any point and the typing carries on. About 17 s.
 - **Hook (0 to 2 s):** the board in the default theme, then a hard cut to a light theme with the same
   word half typed.
 
@@ -146,7 +146,7 @@ All under 280 characters. Run `npm run capture -- --check` after editing to coun
 5. **DRAFT** New to it? Start in drill. It shows one move, like R', and you type its word. The word only lights up if you take more than 1.5 seconds to find it. https://cube.arackal.org/
 6. **DRAFT** cube·type scores finesse: the turns you wasted. Type R, then L, then R' and you've done the same as L, with two turns thrown away. The results card shows it next to your time, wpm and accuracy. https://cube.arackal.org/
 7. **DRAFT** There's also a 1v1 race for real cubes. Start a race, send the code, and you both get the same scramble and a timer. First to 3 rounds wins. https://cube.arackal.org/race/
-8. **DRAFT** No account and no install. cube·type runs in the browser, and your stats and profiles stay in your browser's storage. On a phone you can add it to your home screen. https://cube.arackal.org/
+8. **DRAFT** Nothing to install. cube·type runs in the browser, and your stats and profiles stay in your browser's storage. On a phone you can add it to your home screen. https://cube.arackal.org/
 9. **DRAFT** Six themes, two of them light. Eight camera angles, plus a small mirror view of the far corner so you can see the faces behind. https://cube.arackal.org/
 10. **DRAFT** cube·type is open source under the MIT license. Plain HTML, CSS and JavaScript, with no build step. Clone it, serve the folder, and it runs. https://github.com/ScribleSean/cube-type
 
@@ -193,7 +193,7 @@ file per screen.
 
 ## Press blurb
 
-cube·type is a free browser game where you solve a Rubik's cube by typing words. Every move has a
+cube·type is a browser game where you solve a Rubik's cube by typing words. Every move has a
 word whose first letter is the face it turns, so `rush` turns the right face and `recoil` turns it
 back. Once the first two layers are done, the game picks the last-layer algorithms and shows them as
 a line of words to type like a typing test. There are three modes (a timed sprint with a split for
@@ -218,10 +218,10 @@ Each one points to where the repo shows it. Check again before a launch, because
 | Words are picked to be easy to type in a row. | `docs/word-picker.md` |
 | Six themes, two of them light. | `README.md`, `src/profiles.js` |
 | Eight camera views and a mirror view. | `docs/how-to-play.md` |
-| Stats and profiles stay in the browser's localStorage. There are no accounts. | `README.md`, `src/profiles.js` |
+| Stats and profiles stay in the browser's localStorage. | `README.md`, `src/profiles.js` |
 | It runs in the browser with no install. On a phone it can be added to the home screen. | `README.md`, `site.webmanifest` |
 | The 1v1 race gives both players the same scramble and a timer. First to 3 rounds wins. | `race/index.html`, `race/race-core.js` |
-| The race links two browsers directly. Times, scores and names go only between the two players. | `docs/development.md` |
+| The race links two browsers directly when it can, and through a relay when it can't. Times, scores and names go only between the two players. | `docs/development.md` |
 | Open source under the MIT license, with no build step. | `LICENSE`, `README.md` |
 
 ### Don't claim

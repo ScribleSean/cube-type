@@ -28,7 +28,7 @@ CR_CHROME=/path/to/chrome-headless-shell npm run capture -- solve
 | --- | --- | --- |
 | `solve` (default) | A sprint from a set position: one turn finishes the cross, two pairs go in on the board, the last layer is typed as a line of words, then the results card. | about 17 s |
 | `drill` | Drill mode: one move at a time, then the drill results. | about 17 s |
-| `race` | The 1v1 race on two pages: start a race, join with the code, one timed round, the result on both screens. | about 16 s |
+| `race` | The 1v1 race on two pages: start a race, join with the code, one timed round, the result on both screens. | about 15 s |
 
 Each run records both shapes unless you pass `--orient`.
 
@@ -99,7 +99,8 @@ lays it over the frames. This works with `ffmpeg` builds that have no `drawtext`
 - CSS animations are paused and stepped by the same clock.
 - Typing is real key events sent to the page, one key at a time. The scenario reads each word off the
   screen before typing it.
-- The browser can reach only the local copy of the site. Every other host name fails to resolve.
+- The browser is pointed at the local copy of the site. Outside host names fail to resolve, unless
+  you pass `--fonts`.
 
 Frames match between runs on the same machine with the same browser. Different machines have
 different fonts and graphics drivers, so their frames differ.
@@ -118,6 +119,8 @@ Say these plainly if you publish a clip.
 - **The invite link reads `http://cube.arackal.org/...`.** The browser is told that name is the local
   server, so the link on screen looks like the real one, but over `http`. The real site is not
   contacted.
+- **Text fields show no blinking caret.** The caret blinks on the browser's own clock, so the capture
+  hides it to keep runs the same.
 - **The profile name and player names are made up** (`alex`, `Ada`, `Kai`).
 
 ## Fonts
@@ -126,7 +129,8 @@ The game loads its fonts from Google Fonts. By default the capture blocks that, 
 outside service, and the page falls back to fonts on your machine. The layout is the same but the
 letters look different from the live site, and the menu bar can wrap onto a second line.
 
-Pass `--fonts` to let the fonts load. The capture waits for them before the first frame.
+Pass `--fonts` to let the fonts load. The capture loads every font the page declares before the
+first frame. This path depends on the network, so it is the one case where two runs may not match.
 
 ## Files
 

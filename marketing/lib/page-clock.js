@@ -100,6 +100,14 @@ export function installClock({ seed, epoch, storage, session }) {
     painted: () => new Promise((done) => realFrame(() => realFrame(() => done(true)))),
   };
 
+  // The blinking caret in a text field runs on the browser's own clock, which nothing here can
+  // step. Hide it, so frames taken while a field has focus match from run to run.
+  document.addEventListener('DOMContentLoaded', () => {
+    const style = document.createElement('style');
+    style.textContent = 'input, textarea { caret-color: transparent !important; }';
+    document.head.appendChild(style);
+  });
+
   // Saved state the scenario starts from (a made-up profile, a name, and so on).
   try {
     for (const [k, v] of Object.entries(storage || {})) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);

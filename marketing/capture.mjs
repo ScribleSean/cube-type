@@ -50,7 +50,7 @@ Needs CR_CHROME set to a Chrome for Testing headless shell (the same browser the
 
 function parseArgs(argv) {
   const o = { scenario: 'solve', orient: 'both', seed: 7, wpm: 95, theme: 'soft', captions: null, noCaptions: false, video: true, fonts: false, out: join(HERE, 'out'), check: false, help: false };
-  const value = (i, name) => { if (argv[i + 1] === undefined) throw new Error(`${name} needs a value`); return argv[i + 1]; };
+  const value = (i, name) => { if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${name} needs a value`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') o.help = true;
@@ -59,7 +59,7 @@ function parseArgs(argv) {
     else if (a === '--no-video') o.video = false;
     else if (a === '--fonts') o.fonts = true;
     else if (a === '--orient') o.orient = value(i++, a);
-    else if (a === '--seed') o.seed = Number(value(i++, a));
+    else if (a === '--seed') o.seed = Number(value(i++, a) || NaN);
     else if (a === '--wpm') o.wpm = Number(value(i++, a));
     else if (a === '--theme') o.theme = value(i++, a);
     else if (a === '--captions') o.captions = resolve(value(i++, a));
@@ -72,6 +72,7 @@ function parseArgs(argv) {
   if (!Number.isInteger(o.seed) || o.seed < 0) throw new Error('--seed must be a whole number, 0 or more');
   if (!(o.wpm >= 20 && o.wpm <= 200)) throw new Error('--wpm must be between 20 and 200');
   if (!THEMES.includes(o.theme)) throw new Error(`--theme must be one of: ${THEMES.join(', ')}`);
+  if (o.captions && !existsSync(o.captions)) throw new Error(`No caption file at ${o.captions}`);
   return o;
 }
 
@@ -129,7 +130,9 @@ async function record(scenario, orient, o, ffmpeg, port) {
     for (const p of pages) {
       await p.browser.goto(`http://${SITE_HOST}${scenario.path(o)}`);
       await p.browser.waitFor(scenario.ready);
-      if (o.fonts) await p.browser.evalJs('document.fonts.ready.then(() => true)');
+      // Every declared face, not just the ones on screen now: a face first used later would otherwise
+      // arrive mid-capture.
+      if (o.fonts) await p.browser.evalJs('Promise.allSettled([...document.fonts].map((f) => f.load())).then(() => document.fonts.ready).then(() => true)');
     }
     const stage = createStage({ pages, fps: FPS, framesDir, seed: o.seed, log: console.log });
     await stage.preroll(300);

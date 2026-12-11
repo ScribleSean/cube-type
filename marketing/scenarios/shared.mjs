@@ -10,12 +10,13 @@ export async function boardWord(page, move) {
   return word;
 }
 
-/** The current word of the last-layer line: its text, whether it is a repeat (⏎), and whether it is the last. */
+/** The current word of the last-layer line: its text, whether it is a repeat (⏎), and whether it is the last. Null when every word is done. */
 export function lineWord(page) {
   return page.read(`(() => {
     const all = [...document.querySelectorAll('#line .sw')];
     const index = all.findIndex((el) => !el.classList.contains('done'));
     const el = all[index];
+    if (!el) return null;
     return { index, last: index === all.length - 1, repeat: el.classList.contains('repeat'), text: [...el.querySelectorAll('.l')].map((l) => l.textContent).join('') };
   })()`);
 }

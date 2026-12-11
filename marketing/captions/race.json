@@ -2,5 +2,5 @@
   { "text": "Start a race and send the code.", "start": 0.4, "end": 3.4 },
   { "text": "You both get the same scramble.", "start": 3.9, "end": 6.0 },
   { "text": "Hold, let go, solve.", "start": 6.3, "end": 11.0 },
-  { "text": "First to 3 rounds wins. cube.arackal.org/race", "start": 13.2, "end": 20 }
+  { "text": "First to 3 rounds wins. cube.arackal.org/race", "start": 13.0, "end": 20 }
 ]

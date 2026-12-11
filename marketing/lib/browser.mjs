@@ -73,7 +73,9 @@ export async function launch({ site, allowHosts = [] }) {
     if (msg.id && pending.has(msg.id)) { const done = pending.get(msg.id); pending.delete(msg.id); done(msg); }
     else for (const fn of listeners) fn(msg);
   };
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('Could not connect to the browser.')); });
+  // From here on, a failure must still stop the browser and remove its profile folder.
+  const orCleanUp = async (work) => { try { return await work(); } catch (err) { try { ws.close(); } catch {} cleanup(); throw err; } };
+  await orCleanUp(() => new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('Could not connect to the browser.')); }));
 
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const id = ++nextId;
@@ -91,9 +93,11 @@ export async function launch({ site, allowHosts = [] }) {
       errors.push((d.exception && d.exception.description) || d.text);
     }
   });
-  await send('Runtime.enable');
-  await send('Page.enable');
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await orCleanUp(async () => {
+    await send('Runtime.enable');
+    await send('Page.enable');
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  });
 
   async function evalJs(expression) {
     const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });

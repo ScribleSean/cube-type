@@ -36,6 +36,7 @@ export default {
       if (s.over || s.phase === 'done') break;
       if (!s.line) throw new Error('The board moves did not reach the last layer; check SETUP and BOARD.');
       const w = await lineWord(page);
+      if (!w) { await stage.wait(34); continue; }
       if (!shotLine && w.index === 2) { stage.still('line'); shotLine = true; }
       if (w.repeat) await page.key('Enter');
       else await page.type(w.text, { wpm });
