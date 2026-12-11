@@ -32,8 +32,8 @@ function randomSolve(rnd, extra = 0) {
 // What a link holds: times in 10 ms steps.
 const rounded = (trace) => ({ ...trace, times: trace.times.map((t) => Math.round(t / 10) * 10) });
 
-// Cross, then one pair, then sune, then a T perm: every stage happens.
-const KNOWN_SOLUTION = Cube.split("F' U R U' R' R U R' U R U2 R' R U R' U' R' F R2 U' R' U' R U R' F'");
+// Two cross moves, then one pair, then sune, then a T perm: every stage happens.
+const KNOWN_SOLUTION = Cube.split("B' L U R U' R' R U R' U R U2 R' R U R' U' R' F R2 U' R' U' R U R' F'");
 function knownSolve() {
   const moves = KNOWN_SOLUTION;
   return { scramble: undo(moves), moves, times: moves.map((_, i) => 400 + i * 310), words: moves.map(() => '') };
@@ -224,15 +224,15 @@ test('timeline of a known solve ends solved and finds all four stages from the m
   const order = tl.stages.map((s) => ['cross', 'f2l', 'oll', 'pll', 'done'].indexOf(s));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(tl.phases.some((p, i) => p !== tl.stages[i]));
-  // Splits are when the model saw each stage finish: after move 1 (cross), 5 (pair), 12 (sune), 26 (T perm).
-  assert.deepEqual(tl.splits, { cross: trace.times[0], f2l: trace.times[4], oll: trace.times[11], pll: trace.times[25] });
-  assert.equal(tl.time, trace.times[25]);
+  // Splits are when the model saw each stage finish: after move 2 (cross), 6 (pair), 13 (sune), 27 (T perm).
+  assert.deepEqual(tl.splits, { cross: trace.times[1], f2l: trace.times[5], oll: trace.times[12], pll: trace.times[26] });
+  assert.equal(tl.time, trace.times[26]);
   // The trace cannot talk its way into a stage: there is nothing in it to read stages from.
   assert.deepEqual(Object.keys(trace).sort(), ['moves', 'scramble', 'times', 'words']);
 
   const b = bands(trace, tl);
   assert.deepEqual(b.map((x) => x.stage), ['cross', 'f2l', 'oll', 'pll']);
-  assert.deepEqual(b.map((x) => [x.first, x.last]), [[0, 0], [1, 4], [5, 11], [12, 25]]);
+  assert.deepEqual(b.map((x) => [x.first, x.last]), [[0, 1], [2, 5], [6, 12], [13, 26]]);
   assert.equal(b[0].from, 0);
   assert.equal(b[3].to, tl.time);
 });
