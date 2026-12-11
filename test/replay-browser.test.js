@@ -140,6 +140,19 @@ test('play a sprint, watch its replay from the results screen, scrub to the end 
     assert.equal((await browser.evalJs(view)).lit, 2, 'shift + arrow jumps to the next stage');
     await browser.evalJs(`${theatre}.querySelector('[data-speed="0.5"]').click()`);
     assert.equal((await browser.evalJs(view)).speed, '0.5');
+    // Space on a focused button presses that button; it is not the play shortcut there.
+    await browser.evalJs(`${theatre}.querySelector('[data-speed="2"]').focus()`);
+    await browser.key(' ', { code: 'Space' });
+    await browser.waitFor(`${theatre}.querySelector('[data-speed="2"]').getAttribute('aria-pressed') === 'true'`, 2000)
+      .catch(() => assert.fail('space on the focused 2x button did not press it'));
+    await sleep(150);
+    assert.equal((await browser.evalJs(view)).playing, false, 'space on a button also started playback');
+    await browser.evalJs(`${theatre}.focus()`);
+    await browser.key(' ', { code: 'Space' });
+    await browser.waitFor(`${theatre}.classList.contains('th-playing')`, 2000).catch(() => assert.fail('space away from a button did not play'));
+    await browser.key(' ', { code: 'Space' });
+    await browser.waitFor(`!${theatre}.classList.contains('th-playing')`);
+    await browser.evalJs(`${theatre}.querySelector('[data-speed="0.5"]').click()`);
 
     // Drag the timeline to its end.
     const box = await browser.evalJs(trackBox);

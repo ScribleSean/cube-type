@@ -338,6 +338,7 @@ export function createTheatre({ scene, onClose = () => {}, win = window }) {
     if (e.key === 'Escape') { e.preventDefault(); return close(); }
     if (e.key === 'Tab') return trapTab(e);
     if (failed() || e.metaKey || e.ctrlKey || e.altKey || e.target === el.link) return;
+    if (e.key === ' ' && e.target.closest?.('button')) return; // Space on a focused button presses that button.
     const handled = {
       ' ': toggle,
       ArrowRight: () => (e.shiftKey ? jumpStage(1) : step(1)),
