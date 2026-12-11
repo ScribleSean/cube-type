@@ -91,7 +91,7 @@ Inside, in order:
 | a two-byte check of the game's word list | |
 | for each move: the move (one byte), the time since the move before in 10 ms steps, and the word's number in the game's word list (0 for none) | |
 
-A 150-move solve is about 900 characters.
+A 150-move solve makes a link of about 800 characters; the longest replay a link can hold, 500 moves, about 2,500.
 
 Times are rounded to 10 ms, so a replay's final time can differ from the results screen by 0.01 s.
 
