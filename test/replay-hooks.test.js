@@ -145,9 +145,11 @@ test('the made-up sample solve is a valid, solved, four-stage replay', () => {
 });
 
 test('the results screen offers "watch replay" only for a sprint that has one', () => {
-  const node = () => ({ hidden: true, innerHTML: '', classList: { toggle() {} }, addEventListener() {},
+  // The button is added to the sheet's row of buttons, after whatever else is there.
+  const added = [];
+  const node = () => ({ hidden: true, innerHTML: '', classList: { toggle() {}, add() {}, remove() {} }, addEventListener() {}, querySelectorAll: () => [],
     querySelector(sel) {
-      if (sel === '.again') return { insertAdjacentHTML: (where, html) => { assert.equal(where, 'beforeend'); this.innerHTML = this.innerHTML.replace(/<\/div>$/, html + '</div>'); } };
+      if (sel === '.again') return /class="again"/.test(this.innerHTML) ? { insertAdjacentHTML: (where, html) => added.push([where, html]) } : null;
       return { clientWidth: 0, clientHeight: 0, getContext: () => new Proxy({}, { get: () => () => {} }) };
     } });
   globalThis.window ??= { devicePixelRatio: 1 };
@@ -157,11 +159,12 @@ test('the results screen offers "watch replay" only for a sprint that has one', 
   const overlays = createOverlays({ results: node(), resultsBody: body, statsEl: node(), statsBody: node(), statsButton: node(), getProfile: () => ({ records: [] }), getAccent: () => '#fff', onAgain() {} });
   const run = { mode: 'sprint', time: 12, wpm: 60, acc: 1, finesse: 1, faults: 0, turns: 40, segments: {}, samples: [] };
   overlays.showResults({ ...run, replay: true });
-  assert.equal(body.innerHTML.split('data-act="replay"').length - 1, 1, 'one button');
-  assert.match(body.innerHTML, /<div class="again"><button data-act="again">.*<\/button><button data-act="replay">watch replay<\/button><\/div>$/, 'beside go again');
+  assert.deepEqual(added, [['beforeend', '<button data-act="replay">watch replay</button>']], 'one button, beside go again');
   overlays.showResults(run);
-  assert.doesNotMatch(body.innerHTML, /data-act="replay"/);
+  overlays.showResults({ ...run, replay: false });
   overlays.showResults({ ...run, mode: 'zen', solves: 2 });
+  overlays.showResults({ ...run, mode: 'drill', done: 3, rate: 30, streak: 3, misses: 0 });
+  assert.equal(added.length, 1, 'no button without a replay');
   assert.doesNotMatch(body.innerHTML, /data-act="replay"/);
 });
 
