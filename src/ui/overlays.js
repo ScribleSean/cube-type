@@ -64,10 +64,10 @@ export function createOverlays({ results, resultsBody, statsEl, statsBody, stats
       }
       resultsBody.innerHTML = (head ? `<div class="pb">${head}</div>` : '') + body +
         '<canvas class="graph"></canvas><div class="again"><button data-act="again"><kbd>enter</kbd> go again</button>' +
-        (replay ? '<button data-act="replay">watch replay</button>' : '') +
         '<button type="button" data-share="open" aria-expanded="false" aria-controls="share-panel">share</button></div>' + shareHtml();
       card = soloCard({ acc, done, mode, rate, solves, time, turns, wpm }, { best });
       results.hidden = false;
+      if (replay) resultsBody.querySelector('.again').insertAdjacentHTML('beforeend', '<button data-act="replay">watch replay</button>');
       line(resultsBody.querySelector('.graph'), samples, 'wpm over time');
     },
     hideResults() { results.hidden = true; card = null; share.close(); },
