@@ -30,7 +30,7 @@ export function installClock({ seed, epoch, storage, session }) {
   const RealDate = Date;
   const realFrame = window.requestAnimationFrame.bind(window);
   class FixedDate extends RealDate {
-    constructor(...args) { if (args.length) super(...args); else super(epoch + now); }
+    constructor(...args) { if (args.length) super(...args); else super(epoch + Math.floor(now)); }
     static now() { return epoch + Math.floor(now); }
   }
   window.Date = FixedDate;

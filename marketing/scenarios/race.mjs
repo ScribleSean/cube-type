@@ -13,7 +13,8 @@ export default {
     ? { stack: 'v', pages: ['a', 'b'].map((id) => ({ id, width: 540, height: 480, scale: 2, mobile: true })) }
     : { stack: 'h', pages: ['a', 'b'].map((id) => ({ id, width: 480, height: 540, scale: 2, mobile: true })) }),
   path: () => '/race/',
-  ready: `typeof window.raceState === 'function'`,
+  // The page is up, and its Peer is the local stand-in, not the real PeerJS.
+  ready: `typeof window.raceState === 'function' && !!window.__capPeer && window.Peer === window.__capPeer.Peer`,
   peer: true,
   storage: () => ({}),
   session: () => ({ 'sbr-ice': '' }), // the race page's own switch for "no relay": it then asks no server

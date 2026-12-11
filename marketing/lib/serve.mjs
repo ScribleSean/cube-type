@@ -16,6 +16,8 @@ export async function serve(root) {
     try { pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname); } catch { res.writeHead(400); return res.end(); }
     let full = normalize(join(base, pathname));
     if (!(full + sep).startsWith(base)) { res.writeHead(403); return res.end(); }
+    // The site has no dot-files; this keeps .git and the like out of reach.
+    if (full.slice(base.length).split(sep).some((part) => part.startsWith('.'))) { res.writeHead(404); return res.end(); }
     if (existsSync(full) && statSync(full).isDirectory()) {
       if (!pathname.endsWith('/')) { res.writeHead(301, { location: pathname + '/' }); return res.end(); }
       full = join(full, 'index.html');

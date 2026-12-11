@@ -6,8 +6,6 @@ the same frames every time.
 
 ![The last layer typed as a line of words, from the solve scenario](sample-poster.png)
 
-The copy that goes with the clips is in [docs/launch-kit.md](../docs/launch-kit.md).
-
 ## Requirements
 
 - Node.js 22 or newer.
@@ -43,7 +41,7 @@ Each run records both shapes unless you pass `--orient`.
 | `--no-video` | Frames and stills only. |
 | `--fonts` | Load the game's web fonts from Google Fonts. See [Fonts](#fonts). |
 | `--out <dir>` | Output folder. Default `marketing/out`. |
-| `--check` | Check the caption files and the launch kit's post drafts, then exit. Needs no browser. |
+| `--check` | Check the caption files, then exit. Needs no browser. Add `--posts <file>` to also count the numbered `**DRAFT**` posts in a file against 280 characters. |
 
 A clip must be 12 to 20 seconds long. If a change to `--wpm` or a scenario puts it outside that, the
 capture says so and exits with an error after writing the frames.

@@ -34,7 +34,7 @@ Scenarios: ${Object.values(SCENARIOS).map((s) => `${s.name} (${s.about})`).join(
 
 Options:
   --orient <portrait|landscape|both>  Which shape to record. Default: both.
-  --seed <number>       Seed for the scramble, the words and the typing rhythm. Default: 7.
+  --seed <number>       Seed for the words, the room code and the typing rhythm. Default: 7.
   --wpm <number>        Typing speed. Default: 95.
   --theme <name>        ${THEMES.join(', ')}. Default: soft. (solve and drill only)
   --captions <file>     Caption file to burn in. Default: marketing/captions/<scenario>.json.
@@ -43,13 +43,14 @@ Options:
   --fonts               Let the page load its web fonts from Google Fonts. Off by default: the
                         capture then reaches no outside service and uses the system's fonts.
   --out <dir>           Output folder. Default: marketing/out.
-  --check               Check the caption files and the launch kit's drafts, then exit. No browser.
+  --check               Check the caption files, then exit. No browser. With --posts <file>, also
+                        count the numbered **DRAFT** posts in that file (280 characters each).
   --help                Show this.
 
 Needs CR_CHROME set to a Chrome for Testing headless shell (the same browser the tests use).`;
 
 function parseArgs(argv) {
-  const o = { scenario: 'solve', orient: 'both', seed: 7, wpm: 95, theme: 'soft', captions: null, noCaptions: false, video: true, fonts: false, out: join(HERE, 'out'), check: false, help: false };
+  const o = { scenario: 'solve', orient: 'both', seed: 7, wpm: 95, theme: 'soft', captions: null, noCaptions: false, video: true, fonts: false, out: join(HERE, 'out'), check: false, posts: null, help: false };
   const value = (i, name) => { if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${name} needs a value`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -64,6 +65,7 @@ function parseArgs(argv) {
     else if (a === '--theme') o.theme = value(i++, a);
     else if (a === '--captions') o.captions = resolve(value(i++, a));
     else if (a === '--out') o.out = resolve(value(i++, a));
+    else if (a === '--posts') o.posts = resolve(value(i++, a));
     else if (!a.startsWith('-')) o.scenario = a;
     else throw new Error(`Unknown option ${a}`);
   }
@@ -73,22 +75,23 @@ function parseArgs(argv) {
   if (!(o.wpm >= 20 && o.wpm <= 200)) throw new Error('--wpm must be between 20 and 200');
   if (!THEMES.includes(o.theme)) throw new Error(`--theme must be one of: ${THEMES.join(', ')}`);
   if (o.captions && !existsSync(o.captions)) throw new Error(`No caption file at ${o.captions}`);
+  if (o.posts && !existsSync(o.posts)) throw new Error(`No file at ${o.posts}`);
   return o;
 }
 
 // --check: things that can be wrong without running a browser.
-function check() {
+function check(posts) {
   const problems = [];
   for (const name of Object.keys(SCENARIOS)) {
     const file = join(HERE, 'captions', `${name}.json`);
     try { const n = readCaptions(file).length; console.log(`ok  ${rel(file)}: ${n} captions`); } catch (e) { problems.push(e.message); }
   }
-  const kit = join(ROOT, 'docs', 'launch-kit.md');
-  if (existsSync(kit)) {
+  if (posts) {
+    const kit = posts;
     const drafts = [...readFileSync(kit, 'utf8').matchAll(/^\d+\.\s+\*\*DRAFT\*\*\s+(.+)$/gm)].map((m) => m[1].trim());
     drafts.forEach((d, i) => { if ([...d].length > 280) problems.push(`${rel(kit)}: draft ${i + 1} is ${[...d].length} characters (limit 280)`); });
-    if (drafts.length !== 10) problems.push(`${rel(kit)}: found ${drafts.length} DRAFT posts, expected 10`);
-    else console.log(`ok  ${rel(kit)}: 10 drafts, longest ${Math.max(...drafts.map((d) => [...d].length))} characters`);
+    if (!drafts.length) problems.push(`${rel(kit)}: no numbered **DRAFT** posts found`);
+    else console.log(`ok  ${rel(kit)}: ${drafts.length} drafts, longest ${Math.max(...drafts.map((d) => [...d].length))} characters`);
   }
   for (const p of problems) console.error(`problem: ${p}`);
   return problems.length ? 1 : 0;
@@ -188,7 +191,7 @@ async function record(scenario, orient, o, ffmpeg, port) {
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   if (o.help) { console.log(USAGE); return 0; }
-  if (o.check) return check();
+  if (o.check) return check(o.posts);
   browserPath(); // fail early, with the helper's own message, if CR_CHROME is missing or wrong
   const scenario = SCENARIOS[o.scenario];
   const ffmpeg = hasFfmpeg();

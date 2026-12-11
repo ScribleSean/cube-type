@@ -52,6 +52,7 @@ export function installPeer() {
   }
 
   window.__capPeer = {
+    Peer,
     receive(json) {
       const msg = JSON.parse(json);
       const peer = peers.get(msg.to);
@@ -75,5 +76,9 @@ export function installPeer() {
       }
     },
   };
+  // vendor/peerjs.min.js loads after this and assigns `window.Peer`; the empty setter drops that.
+  // This holds only while the bundle assigns through the property. If a future build declares a
+  // top-level `class Peer`, the page fails to load it instead. The race scenario checks for this
+  // stand-in before it starts (`ready` in scenarios/race.mjs), so that shows up as a clear timeout.
   Object.defineProperty(window, 'Peer', { configurable: false, get: () => Peer, set() {} });
 }
