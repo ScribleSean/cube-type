@@ -173,7 +173,7 @@ export function decode(text) {
   try { return parse(text); } catch { return fail(DAMAGED); }
 }
 
-// The payload in a location hash, or null when the hash is not a replay link.
+// The payload in a URL fragment, or null when the fragment is not a replay link.
 export const fromHash = (hash) => (typeof hash === 'string' && hash.startsWith(HASH_KEY) ? hash.slice(HASH_KEY.length) : null);
 export const toHash = (payload) => HASH_KEY + payload;
 

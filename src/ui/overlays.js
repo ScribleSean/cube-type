@@ -41,7 +41,7 @@ export function createOverlays({ results, resultsBody, statsEl, statsBody, stats
   const api = {
     get statsOpen() { return !statsEl.hidden; },
 
-    showResults({ acc, done, faults, finesse, misses, mode, rate, samples, segments, solves, streak, time, turns, wpm }) {
+    showResults({ acc, done, faults, finesse, misses, mode, rate, replay, samples, segments, solves, streak, time, turns, wpm }) {
       const s = summarize(getProfile().records);
       let head = '', body = '', best = false;
       if (mode === 'drill') {
@@ -64,6 +64,7 @@ export function createOverlays({ results, resultsBody, statsEl, statsBody, stats
       }
       resultsBody.innerHTML = (head ? `<div class="pb">${head}</div>` : '') + body +
         '<canvas class="graph"></canvas><div class="again"><button data-act="again"><kbd>enter</kbd> go again</button>' +
+        (replay ? '<button data-act="replay">watch replay</button>' : '') +
         '<button type="button" data-share="open" aria-expanded="false" aria-controls="share-panel">share</button></div>' + shareHtml();
       card = soloCard({ acc, done, mode, rate, solves, time, turns, wpm }, { best });
       results.hidden = false;
