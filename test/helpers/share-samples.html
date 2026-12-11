@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Share card samples</title>
+<!-- Draws every sample card with made-up results. Open it from a local server (npm start) at
+     /test/helpers/share-samples.html. ?theme=<name> picks a theme; ?fonts=system skips the web fonts. -->
+<link rel="stylesheet" href="../../styles.css">
+<style>
+  body { height: auto; overflow: auto; display: block; padding: 24px; }
+  figure { margin: 0 0 32px; }
+  figcaption { color: var(--sub); margin-bottom: 8px; }
+  canvas { max-width: 100%; height: auto; display: block; }
+  canvas[height="1920"] { max-width: 360px; }
+</style>
+</head>
+<body>
+<script type="module">
+import { soloCard, raceCard } from '../../src/share/model.js';
+import { SIZES, renderCard } from '../../src/share/card.js';
+import { themeFromPage } from '../../src/share/panel.js';
+
+const q = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = q.get('theme') || 'soft';
+document.documentElement.style.setProperty('--main', 'var(--stage-2)'); // the accent a finished sprint has
+if (q.get('fonts') !== 'system') {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = 'https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=IBM+Plex+Mono:wght@400;500;700&family=Inter:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&family=Lexend:wght@400;500;700&family=Nunito:wght@400;600;800&family=Roboto+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap';
+  document.head.append(link);
+  await new Promise((r) => { link.onload = link.onerror = r; });
+  const css = getComputedStyle(document.documentElement);
+  const load = (w, v) => document.fonts.load(`${w} 40px ${css.getPropertyValue(v)}`, 'cube·type 0123').catch(() => {});
+  await Promise.all([load(400, '--font-ui'), load(700, '--font-ui'), load(400, '--font-words'), load(500, '--font-words')]);
+}
+
+// Made-up results.
+const SAMPLES = {
+  'solo-sprint': soloCard({ mode: 'sprint', time: 24.31, wpm: 62, acc: 0.98, turns: 58 }, { best: true }),
+  'solo-zen': soloCard({ mode: 'zen', time: 243.5, solves: 7, wpm: 48, acc: 0.96 }),
+  'solo-drill': soloCard({ mode: 'drill', rate: 71, done: 120, wpm: 55, acc: 0.99 }),
+  'race': raceCard({ names: ['Mira', 'Tobias'], rounds: [
+    { times: [14210, 15480] }, { times: [16020, 13950] }, { times: [13370, 14890] }, { times: [15110, 15640] }] }),
+  'race-long-names': raceCard({ names: ['Bartholomew Fitzwill', 'WWWWWWWWWWWWWWWWWWWW'], rounds: [
+    { times: [61230, 59870] }, { times: [58010, 60020], plus: [true, false] }, { times: [57440, 71300] }, { times: [62000, 62900] }] }),
+  'race-dnf-tie': raceCard({ names: ['Mira', 'Tobias'], rounds: [
+    { times: [Infinity, 15480] }, { times: [Infinity, Infinity] }, { times: [Infinity, 16210] }, { times: [Infinity, 15030] }] }),
+};
+const page = themeFromPage();
+for (const [name, model] of Object.entries(SAMPLES)) for (const size of Object.values(SIZES)) {
+  const figure = document.createElement('figure'), canvas = document.createElement('canvas');
+  canvas.id = `${name}-${size.key}`;
+  figure.innerHTML = `<figcaption>${name} · ${size.label} · ${size.width}×${size.height}</figcaption>`;
+  figure.append(canvas);
+  document.body.append(figure);
+  // The race page has no themes: its card always uses the default look with the page's loaded fonts.
+  renderCard(canvas, model, size, model.kind === 'race' ? { fonts: page.fonts } : page);
+}
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>
