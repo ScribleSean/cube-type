@@ -176,7 +176,8 @@ export function createTheatre({ scene, onClose = () => {}, win = window }) {
   // With reduced motion there is no beat; the stage label by the clock changes and the replay keeps going.
   function beat(after, before, now) {
     const hold = clamp(BEAT_MS / speed, 320, BEAT_MS);
-    const prev = STAGES[before], from = before ? tl.splits[STAGES[before - 1]] || 0 : 0;
+    // A stage that was already done in the scramble took no time; the one after it starts at zero.
+    const prev = STAGES[before], from = before > STAGES.indexOf(tl.start) ? tl.splits[STAGES[before - 1]] : 0;
     el.cardBig.textContent = STAGES[after] === 'done' ? 'solved' : STAGES[after];
     el.cardSmall.textContent = `${prev} in ${fmt(tl.splits[prev] - from)}`;
     root.classList.add('th-beat');
