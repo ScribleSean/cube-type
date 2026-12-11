@@ -6,7 +6,7 @@ import { createOverlays } from '../src/ui/overlays.js';
 function el() {
   const listeners = {};
   return {
-    hidden: true, listeners, classList: { toggle() {} }, closest: () => null,
+    hidden: true, listeners, classList: { toggle() {} }, closest: () => null, querySelector: () => null,
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
     click(target, from = target) { for (const fn of listeners.pointerdown || []) fn({ target: from }); for (const fn of listeners.click || []) fn({ target }); },
   };

@@ -493,7 +493,7 @@ document.addEventListener('keydown', (e) => {
   const active = document.activeElement;
   const route = keyRoute(e.key, { shift: e.shiftKey, onControl: isControl(active, input) });
   if (route === 'native') return;
-  if (route === 'toNav') { e.preventDefault(); return $('nav button').focus(); }
+  if (route === 'toNav') { e.preventDefault(); return overlays.focusResults() || $('nav button').focus(); }
   if (route === 'newGame') { e.preventDefault(); return newGame(); }
   if (e.key === 'Enter' && (over || document.activeElement === input)) { e.preventDefault(); return over ? newGame() : submit(); }
   const rot = (e.shiftKey ? SHIFT_ARROW_ROTATIONS : ARROW_ROTATIONS)[e.key];
