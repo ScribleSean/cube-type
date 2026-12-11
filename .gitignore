@@ -11,3 +11,5 @@ AGENTS.md
 HANDOFF*
 *.local.md
 .worktrees/
+qa-report.md
+qa-report.json
