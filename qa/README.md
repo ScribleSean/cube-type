@@ -15,7 +15,7 @@ node qa/clicker.mjs <url> [--max-pages N] [--max-clicks N] [--max-time S] [--see
 | --- | --- | --- |
 | `--max-pages` | 15 | Pages to visit per viewport |
 | `--max-clicks` | 60 | Actions per page (clicks and fills) |
-| `--max-time` | 120 | Total run time in seconds; actions after the cap are listed as not run |
+| `--max-time` | 120 | Total run time in seconds. Each viewport gets an equal share of the time left when it starts, so both sizes always run. If a viewport is cut short, the report starts with a coverage table |
 | `--seed` | 1 | Seed for the sample values typed into fields |
 | `--out` | `qa-report.md` | Markdown report path. The JSON report goes next to it with a `.json` extension |
 

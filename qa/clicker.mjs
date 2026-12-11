@@ -232,8 +232,12 @@ export async function runClicker(startUrl, opts = {}) {
   const o = { ...DEFAULTS, ...opts };
   const start = new URL(startUrl).href;
   const origin = new URL(start).origin;
+  // Each viewport gets an equal share of the time still left when it starts, so a slow
+  // mobile pass can't use up the desktop pass's time.
   const deadline = Date.now() + o.maxTime * 1000;
-  const timeUp = () => Date.now() > deadline;
+  let vpDeadline = deadline;
+  const timeUp = () => Date.now() > vpDeadline;
+  const coverage = [];
   const raw = [];
   const notes = [];
   const pagesVisited = [];
@@ -470,11 +474,16 @@ export async function runClicker(startUrl, opts = {}) {
 
   try {
     await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-    for (const vp of VIEWPORTS) {
+    for (const [i, vp] of VIEWPORTS.entries()) {
+      const now = Date.now();
+      vpDeadline = now + Math.max(0, deadline - now) / (VIEWPORTS.length - i);
+      let cut = false;
+      const out = () => (cut = cut || timeUp());
+      const actionsBefore = actionsRun;
       const queue = [start];
       const queued = new Set([start]);
       let pages = 0;
-      while (queue.length && !timeUp()) {
+      while (queue.length && !out()) {
         if (pages >= o.maxPages) { limits.pages = true; break; }
         const pageUrl = queue.shift();
         pages++;
@@ -507,25 +516,25 @@ export async function runClicker(startUrl, opts = {}) {
           for (const a of actions.slice(o.maxClicks)) note(pageUrl, ctx.viewport, a.selector, a.label, `over the ${o.maxClicks}-click cap`);
         }
         for (const a of actions.slice(0, o.maxClicks)) {
-          if (timeUp()) break;
+          if (out()) break;
           await runAction(pageUrl, vp, a);
         }
         for (const key of ['Enter', 'Escape']) {
-          if (timeUp()) break;
+          if (out()) break;
           await pressKey(pageUrl, vp, key);
         }
       }
-      if (timeUp()) limits.time = true;
+      if (cut) limits.time = true;
+      coverage.push({ viewport: vpName(vp), pages, actions: actionsRun - actionsBefore, complete: !cut });
     }
   } finally {
     await browser.close();
   }
-  if (limits.time) notes.push({ page: '', viewport: '', selector: '', label: '', reason: `stopped at the ${o.maxTime}s time cap; later actions were not run` });
-  return buildReport({ start, origin, seed: o.seed, limits: { maxPages: o.maxPages, maxClicks: o.maxClicks, maxTime: o.maxTime, hit: limits }, pagesVisited, actionsRun, raw, notes });
+  return buildReport({ start, origin, seed: o.seed, limits: { maxPages: o.maxPages, maxClicks: o.maxClicks, maxTime: o.maxTime, hit: limits }, pagesVisited, actionsRun, coverage, raw, notes });
 }
 
 /** Merges identical findings across viewports and sorts everything into a fixed order. */
-export function buildReport({ start, origin, seed, limits, pagesVisited, actionsRun, raw, notes }) {
+export function buildReport({ start, origin, seed, limits, pagesVisited, actionsRun, coverage = [], raw, notes }) {
   const pageIdx = (p) => { const i = pagesVisited.indexOf(p); return i < 0 ? 1e6 : i; };
   const vpIdx = (v) => VIEWPORTS.findIndex((x) => vpName(x) === v);
   const kindIdx = (k) => CHECKS.findIndex((c) => c.kind === k);
@@ -568,6 +577,7 @@ export function buildReport({ start, origin, seed, limits, pagesVisited, actions
     limits,
     pages: pagesVisited.map((p) => shortUrl(p, origin)),
     actionsRun,
+    coverage,
     summary,
     findings,
     skipped,
@@ -584,6 +594,14 @@ export function toMarkdown(rep) {
   const hit = Object.entries(rep.limits.hit).filter(([, v]) => v).map(([k]) => k);
   L.push(`Caps: ${rep.limits.maxPages} pages, ${rep.limits.maxClicks} clicks per page, ${rep.limits.maxTime}s${hit.length ? ` (reached: ${hit.join(', ')})` : ''}  `);
   L.push(`Result: ${rep.exitCode ? 'FAIL (uncaught exceptions or failed requests)' : 'PASS (no uncaught exceptions or failed requests)'}`, '');
+  if (rep.coverage.some((c) => !c.complete)) {
+    L.push('| Viewport | Pages | Actions | Status |', '| --- | ---: | ---: | --- |');
+    for (const c of rep.coverage) {
+      const status = c.complete ? 'complete' : c.pages ? 'stopped at its share of the time cap' : 'not run: no time left';
+      L.push(`| ${c.viewport} | ${c.pages} | ${c.actions} | ${status} |`);
+    }
+    L.push('');
+  }
   L.push('| Check | Severity | Findings |', '| --- | --- | ---: |');
   for (const s of rep.summary) L.push(`| ${s.title} | ${s.severity} | ${s.count} |`);
   L.push('', '## Findings', '');
