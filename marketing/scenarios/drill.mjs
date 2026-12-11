@@ -28,7 +28,8 @@ export default {
     }
     await page.key('Escape');
     await stage.until(page, `!document.getElementById('results').hidden`);
+    await stage.wait(500);
     stage.still('results');
-    await stage.wait(2000);
+    await stage.wait(1500);
   },
 };

@@ -19,15 +19,16 @@ function freePort() {
   });
 }
 
-// Every host but this machine fails to resolve, so a page can't reach an outside service.
-// `allowHosts` opens named hosts again (the web fonts, when asked for).
-function resolverRules(allowHosts) {
-  return ['MAP * ~NOTFOUND', 'EXCLUDE 127.0.0.1', 'EXCLUDE localhost', ...allowHosts.map((h) => `EXCLUDE ${h}`)].join(', ');
+// Every host fails to resolve, so a page can't reach an outside service. The one exception is
+// `site`: that name is pointed at the local server, so the page sees its real address in links it
+// shows. `allowHosts` opens named hosts again (the web fonts, when asked for).
+function resolverRules(site, allowHosts) {
+  return [`MAP ${site.host} 127.0.0.1:${site.port}`, 'MAP * ~NOTFOUND', 'EXCLUDE localhost', ...allowHosts.map((h) => `EXCLUDE ${h}`)].join(', ');
 }
 
 export function browserPath() { return chromePath(); }
 
-export async function launch({ allowHosts = [] } = {}) {
+export async function launch({ site, allowHosts = [] }) {
   const bin = chromePath();
   if (!exitHookSet) { killOnExit(procs); exitHookSet = true; }
   const port = await freePort();
@@ -36,7 +37,14 @@ export async function launch({ allowHosts = [] } = {}) {
     '--headless=new', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
     '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     '--force-color-profile=srgb', '--font-render-hinting=none', '--disable-lcd-text',
-    `--host-resolver-rules=${resolverRules(allowHosts)}`,
+    // Finish every drawing stage before a frame is shown, so a screenshot never holds a stale tile.
+    '--run-all-compositor-stages-before-draw', '--disable-checker-imaging', '--disable-partial-raster', '--disable-threaded-animation',
+    // Put the page together on the CPU. With the GPU path, a scaled or fading element could come
+    // out one shade different in a pixel or two from run to run.
+    '--disable-gpu-compositing',
+    `--host-resolver-rules=${resolverRules(site, allowHosts)}`,
+    // Plain http to the mapped name: no upgrade to https, and treat it like the real (secure) site.
+    '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable', `--unsafely-treat-insecure-origin-as-secure=http://${site.host}`,
     `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, 'about:blank',
   ], { stdio: 'ignore', detached: true });
   procs.push(proc);

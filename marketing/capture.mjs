@@ -23,6 +23,9 @@ const THEMES = ['soft', 'frost', 'classic', 'arcade', 'daylight', 'studio'];
 const FPS = 30, MIN_SECONDS = 12, MAX_SECONDS = 20;
 const EPOCH = Date.UTC(2026, 0, 15, 12, 0, 0); // the date the pages see; fixed so nothing depends on today
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
+// The browser is told this name lives on the local server, so invite links on screen read like the
+// real ones (over http). The real site is never contacted.
+const SITE_HOST = 'cube.arackal.org';
 const rel = (p) => relative(process.cwd(), p) || '.';
 
 const USAGE = `Usage: node marketing/capture.mjs [scenario] [options]
@@ -32,7 +35,7 @@ Scenarios: ${Object.values(SCENARIOS).map((s) => `${s.name} (${s.about})`).join(
 Options:
   --orient <portrait|landscape|both>  Which shape to record. Default: both.
   --seed <number>       Seed for the scramble, the words and the typing rhythm. Default: 7.
-  --wpm <number>        Typing speed. Default: 80.
+  --wpm <number>        Typing speed. Default: 95.
   --theme <name>        ${THEMES.join(', ')}. Default: soft. (solve and drill only)
   --captions <file>     Caption file to burn in. Default: marketing/captions/<scenario>.json.
   --no-captions         Leave captions out.
@@ -46,7 +49,7 @@ Options:
 Needs CR_CHROME set to a Chrome for Testing headless shell (the same browser the tests use).`;
 
 function parseArgs(argv) {
-  const o = { scenario: 'solve', orient: 'both', seed: 7, wpm: 80, theme: 'soft', captions: null, noCaptions: false, video: true, fonts: false, out: join(HERE, 'out'), check: false, help: false };
+  const o = { scenario: 'solve', orient: 'both', seed: 7, wpm: 95, theme: 'soft', captions: null, noCaptions: false, video: true, fonts: false, out: join(HERE, 'out'), check: false, help: false };
   const value = (i, name) => { if (argv[i + 1] === undefined) throw new Error(`${name} needs a value`); return argv[i + 1]; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -97,7 +100,7 @@ function digest(dirs) {
   return { hash: h.digest('hex'), count };
 }
 
-async function record(scenario, orient, o, ffmpeg, base) {
+async function record(scenario, orient, o, ffmpeg, port) {
   const layout = scenario.layout(orient);
   const cell = layout.pages[0];
   const cellW = Math.round(cell.width * cell.scale), cellH = Math.round(cell.height * cell.scale);
@@ -110,25 +113,28 @@ async function record(scenario, orient, o, ffmpeg, base) {
   mkdirSync(stillsDir, { recursive: true });
   console.log(`\n${name}: ${width}x${height}, ${FPS} fps, seed ${o.seed}`);
 
-  const clock = `(${installClock})(${JSON.stringify({ seed: o.seed, epoch: EPOCH, storage: scenario.storage(o), session: scenario.session ? scenario.session(o) : {} })})`;
+  // Each page gets its own seed, so two race pages don't draw the same player id.
+  const clock = (i) => `(${installClock})(${JSON.stringify({ seed: o.seed + i * 7919, epoch: EPOCH, storage: scenario.storage(o), session: scenario.session ? scenario.session(o) : {} })})`;
   const pages = [];
   try {
     for (const spec of layout.pages) {
-      const browser = await launch({ allowHosts: o.fonts ? FONT_HOSTS : [] });
+      const browser = await launch({ site: { host: SITE_HOST, port }, allowHosts: o.fonts ? FONT_HOSTS : [] });
       pages.push({ ...spec, browser });
       await browser.setViewport(spec);
       await browser.send('Runtime.addBinding', { name: '__capSend' });
-      await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: clock });
+      await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: clock(pages.length - 1) });
       if (scenario.peer) await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installPeer})()` });
     }
     // Loading happens in real time with the page's clock stopped at zero.
     for (const p of pages) {
-      await p.browser.goto(base + scenario.path(o));
+      await p.browser.goto(`http://${SITE_HOST}${scenario.path(o)}`);
       await p.browser.waitFor(scenario.ready);
       if (o.fonts) await p.browser.evalJs('document.fonts.ready.then(() => true)');
     }
     const stage = createStage({ pages, fps: FPS, framesDir, seed: o.seed, log: console.log });
+    await stage.preroll(300);
     if (scenario.prepare) for (const p of Object.values(stage.pages)) await scenario.prepare(p, o);
+    await stage.preroll(400);
     await scenario.run(stage, o);
 
     const errors = [];
@@ -188,7 +194,7 @@ async function main() {
   const server = await serve(ROOT);
   let ok = true;
   try {
-    for (const orient of o.orient === 'both' ? ['portrait', 'landscape'] : [o.orient]) ok = (await record(scenario, orient, o, ffmpeg, server.base)) && ok;
+    for (const orient of o.orient === 'both' ? ['portrait', 'landscape'] : [o.orient]) ok = (await record(scenario, orient, o, ffmpeg, server.port)) && ok;
   } finally {
     server.close();
   }

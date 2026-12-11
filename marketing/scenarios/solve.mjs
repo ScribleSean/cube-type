@@ -1,16 +1,16 @@
-// A sprint from a set position: the last two F2L pairs on the board, then the last layer as a line of
-// words, then the results card. The position is loaded with the page's own `cubeType.load` hook; every
+// A sprint from a set position: one turn finishes the cross, two F2L pairs go in on the board, then the
+// last layer is typed as a line of words, then the results card. The position is loaded with the page's own `cubeType.load` hook; every
 // turn after that comes from real key events.
 import { boardWord, lineWord, soloStorage } from './shared.mjs';
 
 // The moves that lead to the starting position, shown on screen as the scramble.
-const SETUP = "U' R U2 R' U' R U' R' U R U R' U' L' U' L";
+const SETUP = "U' R U2 R' U' R U' R' L' U L R U' R' D'";
 // The board part of the solve. After it the game plans the last layer itself.
-const BOARD = ["L'", 'U', 'L', 'U', 'R', "U'", "R'"];
+const BOARD = ['D', 'R', 'U', "R'", "L'", "U'", 'L'];
 
 export default {
   name: 'solve',
-  about: 'Sprint from a set position: two pairs on the board, the last layer as a word line, then results.',
+  about: 'Sprint from a set position: the cross, two pairs, the last layer as a word line, then results.',
   layout: (orient) => ({
     pages: [orient === 'portrait'
       ? { id: 'a', width: 360, height: 640, scale: 3, mobile: true }
@@ -44,7 +44,8 @@ export default {
       if (w.last) await stage.pause(260, 380); // a beat to read the next line before typing it
     }
     await stage.until(page, `!document.getElementById('results').hidden`);
+    await stage.wait(500);
     stage.still('results');
-    await stage.wait(2000);
+    await stage.wait(1500);
   },
 };

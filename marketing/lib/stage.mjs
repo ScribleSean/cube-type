@@ -39,7 +39,7 @@ export function createStage({ pages, fps, framesDir, seed, log }) {
   const rnd = rhythm(seed);
   const stills = [];
   const queue = [], registry = new Map();
-  let now = 0, frame = 0;
+  let now = 0, frame = 0, origin = 0;
 
   pages.forEach((p, i) => {
     mkdirSync(join(framesDir, p.id), { recursive: true });
@@ -70,7 +70,12 @@ export function createStage({ pages, fps, framesDir, seed, log }) {
 
   async function capture() {
     for (const p of pages) {
+      // Three steps, in this order. First the browser lays the page out, which is when it tells the
+      // page about size changes (the cube's canvas is resized, and so cleared, here). Then the page
+      // draws its frame. Then the browser paints it.
+      await p.browser.evalJs('window.__cap.painted()');
       await p.browser.evalJs('window.__cap.frame()');
+      await p.browser.evalJs('window.__cap.painted()');
       writeFileSync(join(framesDir, p.id, pad(frame) + '.png'), await p.browser.screenshot());
     }
     await relay();
@@ -78,17 +83,31 @@ export function createStage({ pages, fps, framesDir, seed, log }) {
     if (frame % fps === 0) log(`  ${frame / fps}s captured`);
   }
 
+  const frameTime = () => origin + frame * frameMs;
+
   async function wait(ms) {
     const target = now + ms;
-    while (frame * frameMs <= target) {
-      await advance(frame * frameMs);
+    while (frameTime() <= target) {
+      await advance(frameTime());
       await capture();
     }
     await advance(target);
   }
 
+  // Lets the page draw for a while before frame 0, so the clip doesn't open on a half-drawn screen.
+  async function preroll(ms) {
+    if (frame) throw new Error('preroll only runs before the first frame');
+    for (let i = 0; i < Math.ceil(ms / frameMs); i++) {
+      await advance(now + frameMs);
+      for (const p of pages) await p.browser.evalJs('window.__cap.frame()');
+      await relay();
+    }
+    origin = now;
+  }
+
   function handle(p) {
     const b = p.browser;
+    let held = null;
     const settle = async () => { await b.evalJs('window.__cap.settle()'); await relay(); };
     const center = async (selector) => {
       const box = await b.evalJs(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; })()`);
@@ -115,19 +134,21 @@ export function createStage({ pages, fps, framesDir, seed, log }) {
         }
       },
       async press(selector) {
-        const at = await center(selector);
-        await mouse('mouseMoved', at, { button: 'none' });
-        await mouse('mousePressed', at, { buttons: 1 });
+        held = await center(selector);
+        await mouse('mouseMoved', held, { button: 'none' });
+        await mouse('mousePressed', held, { buttons: 1 });
         await settle();
       },
-      async release(selector) {
-        const at = await center(selector);
-        await mouse('mouseReleased', at, { buttons: 0 });
+      // Lets go where the press landed: what was pressed may have left the screen by now.
+      async release() {
+        if (!held) throw new Error(`release without a press on page ${p.id}`);
+        await mouse('mouseReleased', held, { buttons: 0 });
+        held = null;
         await settle();
       },
       async click(selector) {
         await api.press(selector);
-        await api.release(selector);
+        await api.release();
       },
     };
     return api;
@@ -136,6 +157,7 @@ export function createStage({ pages, fps, framesDir, seed, log }) {
   return {
     pages: Object.fromEntries(pages.map((p) => [p.id, handle(p)])),
     wait,
+    preroll,
     pause: (min, max) => wait(min + rnd() * (max - min)),
     // Waits, one frame at a time, until `expression` is true on a page.
     async until(page, expression, maxMs = 8000) {

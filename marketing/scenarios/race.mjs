@@ -29,7 +29,7 @@ export default {
     await a.click('#host');
     await stage.until(a, view('lobby'));
     stage.still('lobby');
-    await stage.wait(700);
+    await stage.wait(1100);
 
     const code = await a.read(`document.getElementById('room-code').textContent`);
     await b.click('#name');
@@ -41,24 +41,25 @@ export default {
     await b.key('Enter');
     await stage.until(a, view('race'));
     await stage.until(b, view('race'));
-    await stage.wait(900);
+    await stage.wait(1300);
 
     // Hold, then let go: the timer starts on release.
     await a.press(pad);
     await stage.wait(120);
     await b.press(pad);
     await stage.wait(520);
-    await a.release(pad);
+    await a.release();
     await stage.wait(90);
-    await b.release(pad);
+    await b.release();
     stage.still('racing');
-    await stage.wait(4300);
+    await stage.wait(6200);
     await a.click(pad);
     await stage.wait(1150);
     await b.click(pad);
     await stage.until(a, `!document.getElementById('next').hidden`);
     await stage.until(b, `!document.getElementById('next').hidden`);
+    await stage.wait(400);
     stage.still('result');
-    await stage.wait(2000);
+    await stage.wait(1600);
   },
 };

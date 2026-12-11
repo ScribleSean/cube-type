@@ -28,6 +28,7 @@ export function installClock({ seed, epoch, storage, session }) {
   const guard = (fn, args) => { try { fn(...args); } catch (e) { errors.push(String((e && e.stack) || e)); } };
 
   const RealDate = Date;
+  const realFrame = window.requestAnimationFrame.bind(window);
   class FixedDate extends RealDate {
     constructor(...args) { if (args.length) super(...args); else super(epoch + now); }
     static now() { return epoch + Math.floor(now); }
@@ -94,6 +95,9 @@ export function installClock({ seed, epoch, storage, session }) {
       return now;
     },
     settle: stepAnimations,
+    // Resolves once the browser has drawn what is on the page now. A screenshot taken sooner can
+    // catch a half-repainted element, which differs from run to run.
+    painted: () => new Promise((done) => realFrame(() => realFrame(() => done(true)))),
   };
 
   // Saved state the scenario starts from (a made-up profile, a name, and so on).
