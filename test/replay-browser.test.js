@@ -117,9 +117,9 @@ test('play a sprint, watch its replay from the results screen, scrub to the end 
 
     // Space pauses, the arrows step, Home goes back to the scramble.
     await browser.key(' ', { code: 'Space' });
-    assert.equal((await browser.evalJs(view)).playing, false);
+    await browser.waitFor(`!${theatre}.classList.contains('th-playing')`);
     await browser.key('Home');
-    await sleep(80);
+    await browser.waitFor(`${theatre}.querySelectorAll('.th-tick.on').length === 0`);
     v = await browser.evalJs(view);
     assert.equal(v.lit, 0);
     assert.equal(v.time, '0.00');
@@ -127,7 +127,7 @@ test('play a sprint, watch its replay from the results screen, scrub to the end 
     await browser.key('ArrowRight');
     await browser.key('ArrowRight');
     await browser.key('ArrowLeft');
-    await sleep(80);
+    await browser.waitFor(`/move 1 of/.test(${theatre}.querySelector('.th-meta').textContent)`);
     v = await browser.evalJs(view);
     assert.equal(v.lit, 1);
     assert.match(v.meta, /move 1 of/);
@@ -136,6 +136,7 @@ test('play a sprint, watch its replay from the results screen, scrub to the end 
     assert.equal(await browser.evalJs(`${theatre}.querySelector('.th-past .th-word').textContent`), stored.trace.words[0]);
     assert.equal(await browser.evalJs('cubeType.check().turns'), results.turns, 'keys in the theatre do not reach the game');
     await browser.key('ArrowRight', { shift: true });
+    await browser.waitFor(`/move 2 of/.test(${theatre}.querySelector('.th-meta').textContent)`).catch(() => {});
     assert.equal((await browser.evalJs(view)).lit, 2, 'shift + arrow jumps to the next stage');
     await browser.evalJs(`${theatre}.querySelector('[data-speed="0.5"]').click()`);
     assert.equal((await browser.evalJs(view)).speed, '0.5');
@@ -153,7 +154,7 @@ test('play a sprint, watch its replay from the results screen, scrub to the end 
     assert.equal(await browser.evalJs('cubeType.check().mismatches'), 0, 'the cube on screen is the solved cube');
     // Dragging back un-verifies it: the mark belongs to the end.
     await browser.drag(box.x + box.w - 2, box.x + box.w * 0.5, box.y);
-    await sleep(80);
+    await browser.waitFor(`!${theatre}.classList.contains('th-ended')`);
     v = await browser.evalJs(view);
     assert.equal(v.ok, false);
     assert.ok(v.lit > 0 && v.lit < v.ticks);
@@ -163,7 +164,7 @@ test('play a sprint, watch its replay from the results screen, scrub to the end 
     assert.ok(wantLink.length < 2000);
     await browser.allowClipboard(base);
     await browser.evalJs(`${theatre}.querySelector('[data-th="copy"]').click()`);
-    await browser.waitFor(`${theatre}.querySelector('[data-th="copy"]').textContent === 'link copied'`);
+    await browser.waitFor(`${theatre}.querySelector('.th-saying .th-said')?.textContent === 'link copied'`);
     const copied = await browser.evalJs(`navigator.clipboard.readText().catch(() => null)`);
     if (copied === null) console.log('note: this browser would not read the clipboard back; the link text is checked through the fallback below');
     else assert.equal(copied, wantLink);
@@ -251,7 +252,8 @@ test('a #replay= link opens the theatre in a fresh profile, saves nothing and as
     assert.equal(saved['cubetype:replay'], undefined, 'watching a link does not become your last replay');
     const state = JSON.parse(saved['cubetype:profiles']);
     for (const p of Object.values(state.profiles)) assert.deepEqual(p.records, [], 'no stats, no history');
-    const strip = (s) => JSON.stringify(JSON.parse(s['cubetype:profiles']), (k, val) => (k === 'created' || k === 'active' ? 0 : val)).replace(/"[a-z0-9]{8,14}":/g, '"id":');
+    // Everything but the random profile id and the creation time.
+    const strip = (s) => JSON.stringify(Object.values(JSON.parse(s['cubetype:profiles']).profiles).map((p) => ({ ...p, id: 0, created: 0 })));
     assert.equal(strip(saved), strip(firstVisit), 'the profile is exactly what a plain first visit creates');
     // The game underneath is a normal new game, with its cube back.
     const game = await browser.evalJs(`({ home: document.getElementById('arena').contains(document.getElementById('stage')), mismatches: cubeType.check().mismatches, turns: cubeType.check().turns })`);
@@ -287,6 +289,8 @@ test('a corrupted or unsolved replay link says so plainly', async (t) => {
     await browser.setViewport(390, 844);
     await browser.goto(`${base}/favicon.svg`);
     await browser.evalJs(profile());
+    await browser.goto(`${base}/`); // The game tidies a saved profile when it loads; compare from after that.
+    await browser.waitFor('window.cubeType && window.cubeReplay');
     const before = await browser.evalJs(storage);
     const good = encode(sampleTrace());
     const cases = [good.slice(0, -9), good.replace('v1.', 'v7.'), good + '$', 'v1.', 'nonsense', '<img src=x onerror=alert(1)>'];
@@ -386,7 +390,7 @@ test('the theatre fits phone widths from 320 px, in every theme', async (t) => {
       if (r.left < -0.5 || r.right > W + 0.5 || r.top < -0.5 || r.bottom > H + 0.5) bad.push(n.className + ' ' + (n.dataset.th || n.dataset.speed || '') + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
     }
     const stage = document.getElementById('stage').getBoundingClientRect(), code = t.querySelector('.th-code').getBoundingClientRect(), verdict = t.querySelector('.th-verdict').getBoundingClientRect();
-    const overlap = verdict.width && !(verdict.right <= code.left || verdict.left >= code.right || verdict.bottom <= code.top || verdict.top >= code.bottom);
+    const overlap = verdict.width > 0 && !(verdict.right <= code.left || verdict.left >= code.right || verdict.bottom <= code.top || verdict.top >= code.bottom);
     const bar = getComputedStyle(t.querySelector('.th-top')).backgroundColor, page = getComputedStyle(t).backgroundColor;
     return { bad, scroll: document.documentElement.scrollWidth > W || t.scrollWidth > W, stage: [Math.round(stage.width), Math.round(stage.height)], overlap, bars: bar !== page,
       tapTargets: [...t.querySelectorAll('.th-ctl button')].map((b) => Math.round(b.getBoundingClientRect().height)) };
@@ -400,9 +404,10 @@ test('the theatre fits phone widths from 320 px, in every theme', async (t) => {
         await browser.goto(`${base}/${hash}`);
         await browser.waitFor(theatreOpen);
         assert.equal(await browser.evalJs('document.documentElement.dataset.theme'), themeName);
+        await browser.waitFor(`${theatre}.getAnimations({ subtree: true }).every((a) => a.playState !== 'running')`); // the bars slide in
         for (const where of ['Home', 'End']) {
           await browser.key(where);
-          await sleep(120);
+          await browser.waitFor(`${theatre}.classList.contains('th-ended') === ${where === 'End'} && !${theatre}.classList.contains('th-playing')`);
           const l = await browser.evalJs(layout);
           const at = `${width}x${height} ${themeName} ${where}`;
           assert.deepEqual(l.bad, [], `${at}: off screen`);

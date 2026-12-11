@@ -23,7 +23,7 @@ const MARKUP = `
   <div class="th-bar th-top">
     <span class="th-logo">cube<i>·</i>type</span><span class="th-kicker">replay</span>
     <span class="th-gap"></span>
-    <button class="th-btn" data-th="copy" type="button">copy replay link</button>
+    <button class="th-btn" data-th="copy" type="button" aria-label="copy replay link"><span class="th-long">copy replay link</span><span class="th-short">copy link</span><span class="th-said" aria-live="polite"></span></button>
     <button class="th-btn" data-th="close" type="button"><kbd>esc</kbd> close</button>
   </div>
   <div class="th-frame">
@@ -90,7 +90,7 @@ export function createTheatre({ scene, onClose = () => {}, win = window }) {
       frame: q('.th-frame'), stage: q('.th-stage'), time: q('.th-time'), meta: q('.th-meta'), verdict: q('.th-verdict'),
       cardBig: q('.th-card-big'), cardSmall: q('.th-card-small'), past: q('.th-past'), now: q('.th-now'),
       why: q('.th-error-why'), line: q('.th-line'), track: q('.th-track'), pacePath: q('.th-pace path'), paceLabel: q('.th-pace-label'),
-      ticks: q('.th-ticks'), bands: q('.th-bands'), head: q('.th-head'), play: q('[data-th="play"]'), copy: q('[data-th="copy"]'), link: q('.th-link'),
+      ticks: q('.th-ticks'), bands: q('.th-bands'), head: q('.th-head'), play: q('[data-th="play"]'), copy: q('[data-th="copy"]'), said: q('.th-said'), link: q('.th-link'),
     };
 
     root.addEventListener('click', (e) => {
@@ -211,7 +211,8 @@ export function createTheatre({ scene, onClose = () => {}, win = window }) {
 
   function frame(now) {
     raf = win.requestAnimationFrame(frame);
-    const dt = Math.min(now - lastNow, 100); // A tab that was in the background does not leap ahead.
+    // A long gap is a tab that was in the background, not playback: carry on from where it stopped.
+    const dt = now - lastNow > 1000 ? 0 : now - lastNow;
     lastNow = now;
     if (failed()) return;
     if (scrubbing) applyScrub();
@@ -307,18 +308,19 @@ export function createTheatre({ scene, onClose = () => {}, win = window }) {
   async function copyLink() {
     // Only ever from this click.
     const url = `${win.location.origin}${win.location.pathname}${toHash(payload)}`;
-    let label = 'link copied';
+    let said = 'link copied';
     try { await win.navigator.clipboard.writeText(url); } catch {
       // It cannot be written here (an old browser, a blocked permission): show the link to copy by hand.
       el.link.hidden = false;
       el.link.value = url;
       el.link.focus();
       el.link.select();
-      label = 'copy it from the box below';
+      said = 'copy it from the box';
     }
-    el.copy.textContent = label;
+    el.said.textContent = said;
+    el.copy.classList.add('th-saying');
     win.clearTimeout(copyTimer);
-    copyTimer = win.setTimeout(() => { el.copy.textContent = 'copy replay link'; }, 1800);
+    copyTimer = win.setTimeout(() => el.copy.classList.remove('th-saying'), 1800);
   }
 
   function trapTab(e) {
@@ -355,6 +357,7 @@ export function createTheatre({ scene, onClose = () => {}, win = window }) {
     }
     root.hidden = false;
     el.link.hidden = true;
+    el.copy.classList.remove('th-saying');
     win.cancelAnimationFrame(raf);
   }
 

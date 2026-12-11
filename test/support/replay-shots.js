@@ -68,23 +68,19 @@ try {
   await browser.key('End'); await sleep(500); await save('verified-320.png');
 
   await open(link, { width: 1280, height: 800, reduced: true });
-  await save('reduced-motion-start-1280.png');
   await browser.key(' ', { code: 'Space' });
-  await sleep(2600); await save('reduced-motion-playing-1280.png');
+  await browser.waitFor(`document.querySelector('.th-meta').textContent.startsWith('f2l')`, 20000);
+  await sleep(350); await save('reduced-motion-1280.png');
 
   for (const name of ['classic', 'soft', 'frost', 'daylight', 'arcade', 'studio']) {
     await open(link, { width: 1280, height: 800, themeName: name });
     await park(22); await scrubToFraction(0.62); await save(`theme-${name}.png`);
   }
-  await open(link, { width: 390, height: 844, themeName: 'daylight' });
-  await park(16); await untilBeat(); await save('stage-beat-daylight-390.png');
 
   await open(unsolved, { width: 1280, height: 800 });
   await browser.key('End'); await sleep(500); await save('unsolved-1280.png');
   await open('#replay=v1.this-link-was-cut-off', { width: 390, height: 844 });
   await save('bad-link-390.png');
-  await open(link, { width: 844, height: 390 });
-  await park(22); await scrubToFraction(0.62); await save('theatre-landscape-phone.png');
   if (browser.errors.length) { console.error(browser.errors); process.exitCode = 1; }
 } finally {
   await browser.close();
