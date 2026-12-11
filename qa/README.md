@@ -36,7 +36,7 @@ Exit code: 1 if any uncaught exception or failed request was found, 0 if not, 2 
 | Uncaught exception | high | `Runtime.exceptionThrown`, including unhandled promise rejections |
 | Failed request | high | Network errors, 4xx and 5xx responses (aborted requests from leaving a page are ignored) |
 | Console error | medium | `console.error`, `console.assert` and browser errors that aren't network failures |
-| Console warning | low | `console.warn` and browser warnings |
+| Console warning | low | `console.warn` and browser warnings (the headless software GPU's "GL Driver Message" lines are dropped) |
 | Broken same-page anchor | medium | `href="#id"` with no element of that id or name (`#` and `#top` are allowed) |
 | Horizontal overflow | medium | Page wider than the viewport, on load or after an action |
 | Element wider than the viewport | medium | Visible elements that cross the left or right edge and aren't clipped by a scrolling or hidden-overflow parent (outermost only, 10 per page) |

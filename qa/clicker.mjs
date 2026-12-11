@@ -294,6 +294,7 @@ export async function runClicker(startUrl, opts = {}) {
       case 'Log.entryAdded': {
         const e = p.entry;
         if (e.source === 'network' || !['error', 'warning'].includes(e.level)) break;
+        if (e.source === 'rendering' && /GL Driver Message/.test(e.text)) break; // the headless software GPU, not the site
         record(e.level === 'error' ? 'console-error' : 'console-warning', `${e.source}: ${String(e.text).slice(0, 200)}`);
         break;
       }
@@ -436,6 +437,7 @@ export async function runClicker(startUrl, opts = {}) {
     ctx = { ...ctx, steps: [describe(a, o.seed)], selector: a.selector };
     cur.navigated = false;
     cur.popup = false;
+    const before = raw.length;
     try { await perform(a, prep); } catch (e) {
       note(pageUrl, ctx.viewport, a.selector, a.label, `could not act on it: ${String(e.message).split('\n')[0]}`);
     }
@@ -443,7 +445,8 @@ export async function runClicker(startUrl, opts = {}) {
     await sleep(SETTLE_MS);
     let post = null;
     try { post = await evalIn(STATE); } catch {}
-    if (a.checkNoop && pre && post && !cur.navigated && !cur.popup && !post.fresh) {
+    const threw = raw.slice(before).some((r) => r.kind === 'exception');
+    if (a.checkNoop && !threw && pre && post && !cur.navigated && !cur.popup && !post.fresh) {
       const changed = post.muts > 0 || post.url !== pre.url || post.sx !== pre.sx || post.sy !== pre.sy
         || (post.active !== pre.active && post.active !== a.selector);
       if (!changed) record('noop', `${a.kind} "${a.label || a.selector}" changed nothing: no DOM, URL, focus or scroll change`);
