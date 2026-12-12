@@ -62,6 +62,12 @@ Zen gives you a new scramble each time you solve, until you press esc (or tap **
 results show your time, solves, average per solve, WPM, accuracy and finesse. The board uses calm words
 the whole time.
 
+## Sharing a result
+
+The results screen has a **share** button. It makes a picture of your result in two sizes, one for link
+previews and one for stories, and sends it through your device's share sheet or saves it as a PNG.
+A finished 1v1 race has the same button. See [Share cards](share-cards.md).
+
 ## Drill
 
 Drill shows one move at a time in big notation, like `R'`, with what it means underneath. Type that

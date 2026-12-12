@@ -42,7 +42,7 @@ python3 -m http.server 5178
 
 Then open http://localhost:5178. `npm start` runs the same server.
 
-More: [How to play](docs/how-to-play.md) · [Word picker](docs/word-picker.md) · [Finesse](docs/finesse.md) · [Development](docs/development.md)
+More: [How to play](docs/how-to-play.md) · [Share cards](docs/share-cards.md) · [Word picker](docs/word-picker.md) · [Finesse](docs/finesse.md) · [Development](docs/development.md)
 
 ## Contributing
 

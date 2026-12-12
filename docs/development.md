@@ -20,7 +20,10 @@ npm test
 
 This runs `node --test` on `test/*.test.js`: cube moves, the last-layer planner, the player frame,
 finesse, stats, drill, typing, keys, profiles, the word picker and word pools, plus the game flow,
-intro, overlays and word line with stubbed DOM objects.
+intro, overlays, share cards and word line with stubbed DOM objects.
+
+`test/browser.test.js` drives a real browser. It is skipped unless `CR_CHROME` points to a Chrome for
+Testing headless shell.
 
 ## Layout
 
@@ -44,6 +47,7 @@ intro, overlays and word line with stubbed DOM objects.
 | `src/sound.js` | Synthesized sounds |
 | `src/scene.js` | three.js cube, animation, arrows, cameras, swipes |
 | `src/ui/*.js` | Board, word stream, typed-word echo, HUD, panels, overlays, intro |
+| `src/share/*.js` | Result cards: what a card says, the canvas drawing, and the share panel ([details](share-cards.md)) |
 | `src/game.js` | Modes, typing and flow; the entry point |
 | `race/` | Standalone 1v1 cube race (`/race/`): same scramble, live WebRTC timer race, first to 3 wins |
 

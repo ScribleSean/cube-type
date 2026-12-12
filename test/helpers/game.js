@@ -31,7 +31,7 @@ export function game({ hash = '', profiles: customProfiles, onOnboardingStart } 
   }
   const document = node('document');
   Object.assign(document, { querySelector: node, querySelectorAll: () => [], body: node('body'), documentElement: node('html'), hidden: false });
-  const overlay = { statsOpen: false, hideResults: noop, showResults: () => results++, toggleStats(v) { this.statsOpen = v; } };
+  const overlay = { statsOpen: false, hideResults: noop, focusResults: () => false, showResults: () => results++, toggleStats(v) { this.statsOpen = v; } };
   const onboarding = { open: false, start() { this.open = true; if (onOnboardingStart) onOnboardingStart(); } };
   const panel = { open: false, contains: () => false, redraw: noop, toggle: noop };
   const scene = { setView: noop, faceDirections: () => [{ face: 'F', visible: true, angle: 0 }], setPosition: noop,

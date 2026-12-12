@@ -1,7 +1,13 @@
 // Logo marks. ?logo=<name> previews one. Marks take their
 // colors from the theme's stage variables, so every theme works with every mark.
+// The cube mark's three faces in a 32-unit box (top, left, right), each in one stage color. The share card draws them too.
+export const CUBE_FACES = [
+  { stage: 1, points: [[16, 4.08], [25.82, 9.75], [16, 15.42], [6.18, 9.75]] },
+  { stage: 0, points: [[5.24, 11.37], [15.06, 17.04], [15.06, 28.38], [5.24, 22.71]] },
+  { stage: 2, points: [[16.94, 17.04], [26.76, 11.37], [26.76, 22.71], [16.94, 28.38]] },
+];
 const MARKS = {
-  cube: '<g stroke-linejoin="round" stroke-width="1.6"><polygon points="16,4.08 25.82,9.75 16,15.42 6.18,9.75" style="fill:var(--stage-1);stroke:var(--stage-1)"/><polygon points="5.24,11.37 15.06,17.04 15.06,28.38 5.24,22.71" style="fill:var(--stage-0);stroke:var(--stage-0)"/><polygon points="16.94,17.04 26.76,11.37 26.76,22.71 16.94,28.38" style="fill:var(--stage-2);stroke:var(--stage-2)"/></g>',
+  cube: `<g stroke-linejoin="round" stroke-width="1.6">${CUBE_FACES.map((f) => `<polygon points="${f.points.map((p) => p.join(',')).join(' ')}" style="fill:var(--stage-${f.stage});stroke:var(--stage-${f.stage})"/>`).join('')}</g>`,
   caret: [0, 1, 2].flatMap((row) => [0, 1, 2].map((col) => (row === 2 && col === 2
     ? '<rect x="24.75" y="21" width="2.5" height="10" rx="1.25" style="fill:var(--text)"/>'
     : `<rect x="${2 + col * 10}" y="${2 + row * 10}" width="8" height="8" rx="2" style="fill:var(--stage-${row})"/>`))).join(''),

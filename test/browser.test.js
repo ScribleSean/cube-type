@@ -1,184 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import http from 'node:http';
-import net from 'node:net';
-import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromePath, killOnExit, killProc } from './helpers/chrome.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { chromePath } from './helpers/chrome.js';
+import { serveRoot, launchBrowser } from './helpers/browser.js';
 import { encodeMigrationHash } from '../src/migrate.js';
-
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.ico': 'image/x-icon',
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-const procs = [];
-killOnExit(procs);
-
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.on('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
-}
-
-async function serveRoot() {
-  const server = http.createServer((req, res) => {
-    const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
-    const full = join(ROOT, pathname);
-    if (existsSync(full) && statSync(full).isDirectory()) {
-      if (!pathname.endsWith('/')) {
-        res.writeHead(301, { location: pathname + '/' });
-        return res.end();
-      }
-      const idx = join(full, 'index.html');
-      if (!existsSync(idx)) { res.writeHead(404); return res.end(); }
-      res.writeHead(200, { 'content-type': TYPES['.html'] });
-      return res.end(readFileSync(idx));
-    }
-    if (!existsSync(full)) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'content-type': TYPES[extname(full)] || 'application/octet-stream' });
-    return res.end(readFileSync(full));
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { server, base: `http://127.0.0.1:${server.address().port}` };
-}
-
-async function launchBrowser(bin) {
-  const port = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), 'ct-chrome-'));
-  const proc = spawn(bin, [
-    '--headless=new',
-    '--mute-audio',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--use-gl=angle',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND, MAP 0.peerjs.com ~NOTFOUND, MAP country-race-turn.scriblesean.workers.dev ~NOTFOUND',
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${dir}`,
-    'about:blank',
-  ], { stdio: 'ignore', detached: true });
-  procs.push(proc);
-
-  let wsUrl = null;
-  for (let i = 0; i < 50; i++) {
-    try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const target = list.find((x) => x.type === 'page' && x.webSocketDebuggerUrl);
-      if (target) { wsUrl = target.webSocketDebuggerUrl; break; }
-    } catch {}
-    await sleep(150);
-  }
-  if (!wsUrl) {
-    killProc(proc);
-    rmSync(dir, { recursive: true, force: true });
-    throw new Error('Chrome for Testing did not open a debugging target');
-  }
-
-  const ws = new WebSocket(wsUrl);
-  let nextId = 0;
-  const pending = new Map();
-  const listeners = [];
-  const errors = [];
-
-  ws.onmessage = (e) => {
-    const msg = JSON.parse(e.data);
-    if (msg.id && pending.has(msg.id)) {
-      pending.get(msg.id)(msg);
-      pending.delete(msg.id);
-    } else {
-      for (const fn of listeners) fn(msg);
-    }
-  };
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++nextId;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`${method} timed out`)); }, 15000);
-    pending.set(id, (msg) => { clearTimeout(timer); resolve(msg); });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-
-  listeners.push((m) => {
-    if (m.method === 'Runtime.exceptionThrown') {
-      errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
-    }
-  });
-  await send('Runtime.enable');
-  await send('Page.enable');
-
-  async function evalJs(expression) {
-    const res = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (res.result?.exceptionDetails) {
-      throw new Error(res.result.exceptionDetails.exception?.description || res.result.exceptionDetails.text);
-    }
-    return res.result?.result?.value;
-  }
-
-  async function goto(url) {
-    const loaded = new Promise((resolve) => {
-      const onMsg = (m) => {
-        if (m.method === 'Page.loadEventFired') {
-          const idx = listeners.indexOf(onMsg);
-          if (idx >= 0) listeners.splice(idx, 1);
-          resolve();
-        }
-      };
-      listeners.push(onMsg);
-    });
-    await send('Page.navigate', { url });
-    await loaded;
-  }
-
-  async function waitFor(expr, timeoutMs = 5000) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      try { if (await evalJs(expr)) return; } catch {}
-      await sleep(50);
-    }
-    throw new Error(`Timed out waiting for: ${expr}`);
-  }
-
-  async function close() {
-    try { ws.close(); } catch {}
-    killProc(proc);
-    const idx = procs.indexOf(proc);
-    if (idx >= 0) procs.splice(idx, 1);
-    await new Promise((resolve) => {
-      if (proc.exitCode !== null || proc.killed) return resolve();
-      proc.once('exit', resolve);
-      setTimeout(resolve, 1000);
-    });
-    try { rmSync(dir, { recursive: true, force: true }); } catch {}
-  }
-
-  async function setViewport(width, height, mobile = width < 700) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
-    await sleep(100);
-  }
-
-  return { evalJs, goto, waitFor, setViewport, errors, close };
-}
 
 test('chromePath uses CR_CHROME only, refuses regular Chrome apps, and contains no home-folder path', () => {
   const helperSrc = readFileSync(new URL('./helpers/chrome.js', import.meta.url), 'utf8');
@@ -345,6 +170,125 @@ test('real Chrome for Testing smoke: #migrate handoff, discreet race link, ?race
       quitOutsideResult: !document.getElementById('result').contains(document.getElementById('quit-race')),
     })`);
     assert.deepEqual(inviteState, { code: 'ABCD5', focusedId: 'name', joinPrimary: true, quitOutsideResult: true });
+
+    assert.deepEqual(browser.errors, [], `Uncaught browser errors: ${browser.errors.join(' | ')}`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+// What a share-card canvas holds: its size, how many colors, and how much of it is not background.
+const INK = `(c) => {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, colors = new Set();
+  let inked = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] !== d[0] || d[i + 1] !== d[1] || d[i + 2] !== d[2]) inked++;
+    if (i % 388 === 0) colors.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+  }
+  return { width: c.width, height: c.height, colors: colors.size, inked: inked / (d.length / 4), opaque: d[3] === 255 };
+}`;
+function assertCard(card, [width, height], what) {
+  assert.deepEqual([card.width, card.height], [width, height], `${what}: canvas size`);
+  assert.equal(card.opaque, true, `${what}: the background is painted`);
+  assert.ok(card.colors >= 4, `${what}: only ${card.colors} colors, the card looks blank`);
+  assert.ok(card.inked > 0.02 && card.inked < 0.6, `${what}: ${(card.inked * 100).toFixed(1)}% of the card is drawn on`);
+}
+
+test('real Chrome for Testing: the share card on the solo results sheet and the race summary', async (t) => {
+  let bin;
+  try { bin = chromePath(); } catch (err) {
+    if (/Set CR_CHROME/.test(err.message)) { t.skip(err.message); return; }
+    throw err;
+  }
+  const { server, base } = await serveRoot();
+  const browser = await launchBrowser(bin);
+  try {
+    // A made-up profile that has finished the intro, then a sprint two turns from solved.
+    await browser.setViewport(1280, 900, false);
+    await browser.goto(`${base}/`);
+    await browser.evalJs(`localStorage.setItem('cubetype:profiles', JSON.stringify({ version: 1, active: 'p1', profiles: { p1: { name: 'alex', created: 100, onboarded: true, settings: { theme: 'soft', sound: false }, records: [] } } }))`);
+    await browser.goto('about:blank');
+    await browser.goto(`${base}/`);
+    await browser.waitFor(`window.cubeType && document.getElementById('onboarding').hidden`);
+    await browser.evalJs(`(() => { cubeType.load("R U"); cubeType.rotate("U'"); })()`);
+    await new Promise((r) => setTimeout(r, 300));
+    await browser.evalJs(`cubeType.rotate("R'")`);
+    await browser.waitFor(`!document.getElementById('results').hidden`);
+    const before = await browser.evalJs(`performance.getEntriesByType('resource').length`);
+
+    // Keyboard only: shift+tab reaches the sheet, tab reaches Share, enter opens it, and the ring shows.
+    await browser.press('Tab', { shift: true });
+    assert.equal(await browser.evalJs(`document.activeElement.dataset.act`), 'again');
+    await browser.press('Tab');
+    const focused = await browser.evalJs(`(() => { const b = document.activeElement, s = getComputedStyle(b); return {
+      share: b.dataset.share, label: b.textContent, expanded: b.getAttribute('aria-expanded'), ring: b.matches(':focus-visible'), outline: s.outlineStyle + ' ' + s.outlineWidth }; })()`);
+    assert.deepEqual(focused, { share: 'open', label: 'share', expanded: 'false', ring: true, outline: 'solid 2px' });
+    await browser.press('Enter');
+    await browser.waitFor(`!document.getElementById('share-panel').hidden`);
+    assert.equal(await browser.evalJs(`document.getElementById('results').hidden`), false, 'enter on Share must not start a new game');
+    assert.equal(await browser.evalJs(`document.querySelector('[data-share="open"]').getAttribute('aria-expanded')`), 'true');
+
+    const card = `document.querySelector('#results [data-share="card"]')`;
+    assertCard(await browser.evalJs(`(${INK})(${card})`), [1200, 630], 'solo link preview');
+    assert.match(await browser.evalJs(`${card}.getAttribute('aria-label')`), /^cube·type sprint result, new best: time \d+\.\d\d, \d+ wpm, 2 moves, 100% acc\.$/);
+    const shown = await browser.evalJs(`(() => { const r = ${card}.getBoundingClientRect(); return { w: r.width, ratio: r.width / r.height }; })()`);
+    assert.ok(shown.w > 200 && shown.w <= 440 && Math.abs(shown.ratio - 1200 / 630) < 0.01, 'the preview is scaled down in proportion');
+    await browser.evalJs(`document.querySelector('#results [data-size="tall"]').click()`);
+    assertCard(await browser.evalJs(`(${INK})(${card})`), [1080, 1920], 'solo story');
+    assert.deepEqual(await browser.evalJs(`[...document.querySelectorAll('#results [data-share="size"]')].map((b) => b.getAttribute('aria-pressed'))`), ['false', 'true']);
+
+    // This browser has no share sheet for files: the button saves the PNG and Copy link is offered.
+    // The button is off until the picture is ready.
+    await browser.waitFor(`!document.querySelector('#results [data-share="send"]').disabled`);
+    const saved = await browser.evalJs(`(async () => {
+      const taken = [];
+      HTMLAnchorElement.prototype.click = function () { taken.push({ name: this.download, href: this.href }); };
+      const send = document.querySelector('#results [data-share="send"]'), copy = document.querySelector('#results [data-share="copy"]');
+      const labels = [send.textContent, copy.textContent, copy.hidden];
+      send.click();
+      for (let i = 0; i < 100 && !taken.length; i++) await new Promise((r) => setTimeout(r, 20));
+      const bytes = new Uint8Array(await (await fetch(taken[0].href)).arrayBuffer()), view = new DataView(bytes.buffer);
+      return { labels, name: taken[0].name, png: String.fromCharCode(...bytes.slice(1, 4)), size: [view.getUint32(16), view.getUint32(20)],
+        status: document.querySelector('#results [data-share="status"]').textContent };
+    })()`);
+    assert.deepEqual(saved, { labels: ['download png', 'copy link', false], name: 'cube-type-sprint-1080x1920.png', png: 'PNG', size: [1080, 1920],
+      status: 'image saved · cube-type-sprint-1080x1920.png' });
+    await browser.evalJs(`document.querySelector('#results [data-share="copy"]').click()`);
+    await browser.waitFor(`/^(link copied|https:\\/\\/cube\\.arackal\\.org\\/)$/.test(document.querySelector('#results [data-share="status"]').textContent)`);
+    const after = await browser.evalJs(`performance.getEntriesByType('resource').slice(${before}).map((e) => e.name).filter((n) => !n.startsWith('blob:'))`);
+    assert.deepEqual(after, [], 'making and saving the card loads nothing');
+
+    // A new game puts the panel away.
+    await browser.press('Escape');
+    await browser.waitFor(`document.getElementById('results').hidden`);
+
+    // The race summary, with a made-up finished match (a real one needs two linked browsers).
+    await browser.setViewport(390, 844, true);
+    await browser.goto(`${base}/race/`);
+    await browser.waitFor(`typeof window.raceResult === 'function' && !document.getElementById('share-open').hidden`);
+    assert.equal(await browser.evalJs(`window.raceResult()`), null);
+    await browser.evalJs(`(() => {
+      window.raceResult = () => ({ names: ['WWWWWWWWWWWWWWWWWWWW', 'Tobias'], rounds: [{ times: [Infinity, 15480] }, { times: [14900, 14900] }, { times: [13370, 14890], plus: [true, false] }] });
+      document.body.dataset.view = 'over';
+      document.getElementById('share-open').click();
+    })()`);
+    await browser.waitFor(`!document.getElementById('share-panel').hidden`);
+    const raceCardEl = `document.querySelector('#share-result [data-share="card"]')`;
+    assertCard(await browser.evalJs(`(${INK})(${raceCardEl})`), [1200, 630], 'race link preview');
+    assert.equal(await browser.evalJs(`${raceCardEl}.getAttribute('aria-label')`),
+      'cube·type 1v1 race result: WWWWWWWWWWWWWWWWWWWW and Tobias tied 1–1 over 3 rounds · 1 tie. Best times: WWWWWWWWWWWWWWWWWWWW 13.37+, Tobias 14.89.');
+    await browser.evalJs(`document.querySelector('#share-result [data-size="tall"]').click()`);
+    assertCard(await browser.evalJs(`(${INK})(${raceCardEl})`), [1080, 1920], 'race story');
+    const raceLayout = await browser.evalJs(`({
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      send: document.querySelector('#share-result [data-share="send"]').textContent,
+      copyHidden: document.querySelector('#share-result [data-share="copy"]').hidden,
+    })`);
+    assert.deepEqual(raceLayout, { overflow: false, send: 'Download PNG', copyHidden: false });
+    // A rematch or leaving ends the summary and closes the panel.
+    await browser.evalJs(`document.body.dataset.view = 'race'`);
+    await browser.waitFor(`document.getElementById('share-panel').hidden`);
 
     assert.deepEqual(browser.errors, [], `Uncaught browser errors: ${browser.errors.join(' | ')}`);
   } finally {

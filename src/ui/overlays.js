@@ -1,5 +1,7 @@
 import { summarize } from '../stats.js';
 import { escapeHtml } from '../html.js';
+import { soloCard } from '../share/model.js';
+import { createShare, shareHtml, themeFromPage } from '../share/panel.js';
 
 const fmt = (s) => (s == null ? '–' : s.toFixed(2));
 const pct = (x) => (x == null ? '–' : Math.round(x * 100) + '%');
@@ -32,33 +34,48 @@ export function createOverlays({ results, resultsBody, statsEl, statsBody, stats
     g.fillText(label, 34, h - 2);
   }
 
+  // The run on screen as a share card; null while no results are showing.
+  let card = null;
+  const share = createShare({ host: results, getModel: () => card, getTheme: () => themeFromPage() });
+
   const api = {
     get statsOpen() { return !statsEl.hidden; },
 
     showResults({ acc, done, faults, finesse, misses, mode, rate, samples, segments, solves, streak, time, turns, wpm }) {
       const s = summarize(getProfile().records);
-      let head = '', body = '';
+      let head = '', body = '', best = false;
       if (mode === 'drill') {
-        head = done && rate >= s.drill.bestRate ? 'drill · new best' : 'drill';
+        best = !!done && rate >= s.drill.bestRate;
+        head = best ? 'drill · new best' : 'drill';
         body = `<div class="big">${stat('moves / min', Math.round(rate))}${stat('moves', done)}${stat('acc', pct(acc))}</div>
           <div class="row">${stat('best streak', streak, 1)}${stat('misses', misses, 1)}${stat('time', fmt(time), 1)}${stat('wpm', Math.round(wpm), 1)}</div>`;
       } else if (mode === 'zen') {
-        head = solves && solves >= s.zen.bestSolves ? 'new best' : '';
+        best = !!solves && solves >= s.zen.bestSolves;
+        head = best ? 'new best' : '';
         body = `<div class="big">${stat('time', fmt(time))}${stat('solves', solves)}</div>
           <div class="row">${stat('avg / solve', solves ? fmt(time / solves) : '–', 1)}${stat('wpm', Math.round(wpm), 1)}${stat('acc', pct(acc), 1)}${stat('finesse', pct(finesse), 1)}</div>`;
       } else {
         const seg = segments || {};
-        if (time <= s.sprint.best) head = 'new best';
+        best = time <= s.sprint.best;
+        if (best) head = 'new best';
         body = `<div class="big">${stat('time', fmt(time))}${stat('wpm', Math.round(wpm))}${stat('acc', pct(acc))}${stat('finesse', pct(finesse))}</div>
           <div class="row">${stat('cross', fmt(seg.cross), 1)}${stat('f2l', fmt(seg.f2l), 1)}${stat('oll', fmt(seg.oll), 1)}${stat('pll', fmt(seg.pll), 1)}${stat('turns', turns, 1)}${stat('faults', faults, 1)}</div>
           <div class="row">${stat('ao5', fmt(s.sprint.ao5), 1)}${stat('ao12', fmt(s.sprint.ao12), 1)}${stat('best', fmt(s.sprint.best), 1)}</div>`;
       }
       resultsBody.innerHTML = (head ? `<div class="pb">${head}</div>` : '') + body +
-        '<canvas class="graph"></canvas><div class="again"><button data-act="again"><kbd>enter</kbd> go again</button></div>';
+        '<canvas class="graph"></canvas><div class="again"><button data-act="again"><kbd>enter</kbd> go again</button>' +
+        '<button type="button" data-share="open" aria-expanded="false" aria-controls="share-panel">share</button></div>' + shareHtml();
+      card = soloCard({ acc, done, mode, rate, solves, time, turns, wpm }, { best });
       results.hidden = false;
       line(resultsBody.querySelector('.graph'), samples, 'wpm over time');
     },
-    hideResults() { results.hidden = true; },
+    hideResults() { results.hidden = true; card = null; share.close(); },
+    // The sheet covers the menu bar, so shift+tab lands on the sheet's own buttons while it is up.
+    focusResults() {
+      const first = results.hidden ? null : resultsBody.querySelector('button');
+      if (first) first.focus();
+      return !!first;
+    },
 
     toggleStats(open = statsEl.hidden) {
       statsEl.hidden = !open;

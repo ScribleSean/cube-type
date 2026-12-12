@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { raceCard } from '../src/share/model.js';
 
 const LOGIC_SRC = readFileSync(new URL('../race/logic.js', import.meta.url), 'utf8');
 const CORE_SRC = readFileSync(new URL('../race/race-core.js', import.meta.url), 'utf8');
@@ -584,6 +585,7 @@ test('host + guest full handshake, third player rejected as full, +2 marking, ma
   assert.equal(guest.$('op-time').textContent, '11.00+');
   assert.equal(guest.$('my-time').textContent, '10.50');
   assert.equal(guest.$('result-line').textContent, 'You took round 1');
+  assert.equal(host.ctx.raceResult(), null, 'no share card before the match is decided');
 
   // Advance through rounds 2, 3, 4 where Host wins 3-1
   const nextRound = async () => {
@@ -629,6 +631,18 @@ test('host + guest full handshake, third player rejected as full, +2 marking, ma
   assert.deepEqual(hostR1Cells, ['1', '11.00+', '10.50', 'Bob']);
   const guestR1Cells = guest.$('rounds').children[0].children.map((td) => td.textContent);
   assert.deepEqual(guestR1Cells, ['1', '10.50', '11.00+', 'You']);
+
+  // The share card reads the finished match from raceResult(), each side with itself first.
+  const hostCard = raceCard(host.ctx.raceResult());
+  assert.deepEqual(hostCard.players, [
+    { name: 'Alice', score: '3', winner: true, best: '7.00' },
+    { name: 'Bob', score: '1', winner: false, best: '8.50' },
+  ]);
+  assert.equal(hostCard.rounds, '4 rounds');
+  assert.deepEqual([...host.ctx.raceResult().rounds[0].plus], [true, false]);
+  const guestCard = raceCard(guest.ctx.raceResult());
+  assert.deepEqual(guestCard.players.map((p) => [p.name, p.score, p.winner]), [['Bob', '1', false], ['Alice', '3', true]]);
+  assert.equal(guestCard.scoreLine, '1–3');
 
   // Rematch: ignored in the first 500ms after match over (prevents accidental stop-tap clicks), works after.
   host.$('rematch').click();
