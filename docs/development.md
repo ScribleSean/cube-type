@@ -23,7 +23,8 @@ finesse, stats, drill, typing, keys, profiles, the word picker and word pools, p
 intro, overlays, share cards and word line with stubbed DOM objects.
 
 `test/browser.test.js` drives a real browser. It is skipped unless `CR_CHROME` points to a Chrome for
-Testing headless shell.
+Testing headless shell. On Linux a distro Chromium works too: point `CR_CHROME` at it, for example
+`/snap/bin/chromium`.
 
 ## QA clicker
 
