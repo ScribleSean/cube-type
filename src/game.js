@@ -18,6 +18,7 @@ import { keyRoute, isControl, clickReturnsFocus } from './keys.js';
 import { raceRedirectUrl } from './race-route.js';
 import { encodeMigrationHash, decodeMigrationHash } from './migrate.js';
 import { escapeHtml } from './html.js';
+import './replay-wire.js';
 
 const $ = (s) => document.querySelector(s);
 const PHASES = ['cross', 'f2l', 'oll', 'pll', 'done'];
@@ -138,6 +139,7 @@ function applyView() {
 function setPosition(worldMoves, slide) {
   cube = Cube.applyAll(Cube.solved(), worldMoves);
   scene.setPosition(worldMoves, slide);
+  window.cubeReplay?.begin(mode === 'sprint' ? worldMoves : null);
   phase = Cube.phase(cube);
   reached = PHASES.indexOf(phase);
   prog = Cube.progress(cube);
@@ -194,6 +196,7 @@ function doMove(tok) {
   Cube.apply(cube, world);
   scene.turn(world);
   turns++;
+  window.cubeReplay?.move(world, elapsed());
 }
 
 function playerTurn(tok) {
@@ -254,6 +257,7 @@ function solved() {
   refresh(false);
   const run = { mode: 'sprint', time: elapsed(), wpm: wpm(), acc: accuracy(), finesse: finesse.score, faults: finesse.faults, turns, segments: segments(), samples };
   profiles.addRecord(record(run));
+  run.replay = !!window.cubeReplay?.finish();
   solveTimer = setTimeout(() => overlays.showResults(run), 450);
 }
 
@@ -368,6 +372,7 @@ function nextStreamWord() {
     stream.slips[stream.i] = buffer;
     sound.error();
   }
+  if (clean && want !== REPEAT) window.cubeReplay?.word(want);
   doMove(stream.notation[stream.i++]);
   if (clean) wordDone(want === REPEAT ? '' : want); else buffer = '';
   if (stream.i >= stream.words.length) { stream = null; lastMove = null; finesse.reset(); afterMove(); } else {
@@ -395,6 +400,7 @@ function fireBoard(move) {
   lastMove = move;
   board.fire(move);
   if (drill) { doMove(move); wordDone(word); return drillNext(); }
+  window.cubeReplay?.word(word);
   playerTurn(move);
   wordDone(word);
   afterMove();
@@ -667,6 +673,9 @@ newGame();
 if (!migrateOpen()) {
   if (profiles.active().onboarded) input.focus(); else onboarding.start();
 }
+
+// The replay theatre borrows the cube and its view; closing it gives them back.
+window.cubeReplay?.attach({ scene, resume: () => { applyView(); if (!over) newGame(); } });
 
 // Hooks for automated checks in the browser console.
 window.cubeType = {

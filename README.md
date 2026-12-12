@@ -21,6 +21,7 @@ Every move has a word, and the first letter is the face: `rush` turns R, `recoil
 | sprint | One timed solve with a split for each stage |
 | zen | Cubes keep coming until you stop. Counts your solves. |
 | drill | One random move at a time. Learn the words. |
+| replay | After a sprint, watch it again, or send it as a link that replays the solve and checks it in the other browser. [More](docs/replay.md) |
 
 <p align="center">
   <img src="docs/images/drill.png" width="425" alt="Drill mode asks for R, the right face clockwise, and highlights its word">

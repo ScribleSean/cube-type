@@ -1,0 +1,176 @@
+/* Replay theatre: a letterboxed, full-screen replay of one solve. Built by src/ui/theatre.js.
+   Everything here lives under .theatre, apart from the spacing of the one button on the results screen. */
+.again [data-act="replay"] { margin-left: 8px; }
+
+.theatre {
+  --th-bar: var(--bg-alt);
+  --th-accent: var(--stage-0);
+  --th-l: max(22px, env(safe-area-inset-left, 0px));
+  --th-r: max(22px, env(safe-area-inset-right, 0px));
+  --th-chips: 3.6rem;
+  position: fixed; inset: 0 0 auto; height: var(--app-h, 100dvh); z-index: 30;
+  display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  background: var(--bg); color: var(--text); font-family: var(--font-ui);
+  overflow: hidden; outline: 0; user-select: none; -webkit-user-select: none;
+}
+/* The bars: deeper than the page in the dark themes, a cool grey in the light ones. */
+@supports (color: light-dark(#000, #fff)) {
+  .theatre { --th-bar: light-dark(color-mix(in srgb, var(--bg-alt) 82%, var(--sub)), color-mix(in srgb, var(--bg) 58%, #000)); }
+}
+
+.th-bar { background: var(--th-bar); display: flex; align-items: center; gap: 12px; position: relative; z-index: 4; min-width: 0; }
+.th-bar > * { flex: none; }
+.th-bar > .th-kicker { flex: 0 1 auto; }
+.th-top { padding: calc(env(safe-area-inset-top, 0px) + 10px) var(--th-r) 10px var(--th-l); animation: th-drop .34s cubic-bezier(.2, .8, .2, 1); }
+.th-bottom { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px var(--th-r) calc(env(safe-area-inset-bottom, 0px) + 12px) var(--th-l); animation: th-rise .34s cubic-bezier(.2, .8, .2, 1); }
+.th-frame { animation: th-fade .5s ease-out; }
+@keyframes th-drop { from { transform: translateY(-100%); } }
+@keyframes th-rise { from { transform: translateY(100%); } }
+@keyframes th-fade { from { opacity: 0; } }
+
+.th-logo { font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.th-logo i { font-style: normal; color: var(--th-accent); transition: color .3s; }
+.th-kicker { min-width: 0; overflow: hidden; white-space: nowrap; font-size: .7rem; letter-spacing: .22em; text-transform: uppercase; color: var(--sub); }
+.th-gap { flex: 1; }
+
+.th-btn {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 34px; white-space: nowrap;
+  background: none; border: 0; border-radius: calc(var(--r) - 2px); padding: 6px 10px;
+  color: var(--sub); font: inherit; font-size: .8rem; cursor: pointer; transition: color .15s;
+}
+.th-btn:hover { color: var(--text); }
+.th-btn.on, .th-btn[aria-pressed="true"] { color: var(--th-accent); box-shadow: inset 0 0 0 1px var(--th-accent); }
+.th-btn svg { width: 11px; height: 11px; fill: currentColor; flex: none; }
+.th-btn kbd { background: var(--bg); font-size: .7rem; }
+.th-short, .th-said, .th-saying :is(.th-long, .th-short) { display: none; }
+.th-saying .th-said { display: inline; color: var(--th-accent); }
+.theatre :is(button, input, .th-line):focus-visible { outline: 1px solid var(--th-accent); outline-offset: 2px; }
+
+/* The frame: the cube alone, with the clock in one corner. */
+.th-frame { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; cursor: pointer; }
+.th-view { position: relative; min-height: 0; }
+.th-stage { position: absolute; inset: 0; }
+.theatre #stage { position: absolute; inset: 0; width: auto; height: auto; min-height: 0; cursor: inherit; }
+.theatre :is(#mirror, #toasts, #prompt) { display: none; }
+
+.th-code { position: absolute; left: var(--th-l); bottom: 10px; z-index: 2; pointer-events: none; }
+.th-time {
+  font-family: var(--font-words); font-size: clamp(2.3rem, 7vw, 4.6rem); font-weight: 300; line-height: .9;
+  letter-spacing: -.04em; font-variant-numeric: tabular-nums; transition: color .3s;
+}
+.th-ended.th-solved .th-time { color: var(--th-accent); }
+.th-meta { margin-top: 8px; font-size: .7rem; letter-spacing: .16em; text-transform: uppercase; color: var(--sub); white-space: nowrap; }
+.th-meta b { color: var(--th-accent); font-weight: 600; transition: color .3s; }
+
+.th-verdict {
+  position: absolute; right: var(--th-r); bottom: 12px; z-index: 2; max-width: 46%; pointer-events: none;
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; text-align: right;
+  font-size: .7rem; letter-spacing: .14em; text-transform: uppercase; color: var(--sub);
+}
+.th-verdict.th-ok { color: var(--th-accent); animation: th-land .4s cubic-bezier(.2, .8, .2, 1); }
+.th-verdict svg { width: 16px; height: 16px; flex: none; padding: 3px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+@keyframes th-land { from { opacity: 0; transform: translateY(6px); } }
+
+/* The stage beat: bars close in from both edges of the frame, the frame holds, a chapter card names the stage. */
+.th-frame::before, .th-frame::after {
+  content: ''; position: absolute; left: 0; right: 0; height: max(var(--th-chips), 7vh); z-index: 3; pointer-events: none;
+  background: var(--th-bar); transform: scaleY(0); transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+}
+.th-frame::before { top: 0; transform-origin: top; }
+.th-frame::after { bottom: 0; transform-origin: bottom; }
+.th-beat .th-frame::before, .th-beat .th-frame::after { transform: scaleY(1); }
+.th-card {
+  position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; text-align: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 80%, transparent); opacity: 0; transition: opacity .2s;
+}
+.th-beat .th-card { opacity: 1; }
+.th-card-big {
+  font-size: clamp(4.5rem, 26vw, 14rem); font-weight: 200; line-height: .8; letter-spacing: -.05em; color: var(--th-accent);
+  transform: scale(.96); transition: transform .9s cubic-bezier(.2, .8, .2, 1);
+}
+.th-beat .th-card-big { transform: none; }
+.th-card-small { margin-top: clamp(14px, 3vh, 28px); font-family: var(--font-words); font-size: .78rem; letter-spacing: .3em; text-transform: uppercase; color: var(--sub); }
+
+/* The typed words: finished ones trail off to the left of centre, the one being typed grows from it. */
+.th-chips {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end;
+  height: var(--th-chips); padding: 0 var(--th-r) 10px var(--th-l); font-family: var(--font-words); cursor: default;
+}
+.th-past { display: flex; justify-content: flex-end; align-items: flex-end; gap: 8px; overflow: hidden; mask-image: linear-gradient(to right, transparent, #000 60%); -webkit-mask-image: linear-gradient(to right, transparent, #000 60%); }
+.th-now { display: flex; align-items: flex-end; min-width: 0; }
+.th-chip { position: relative; flex: none; background: var(--bg-alt); border-radius: var(--r); padding: 15px 10px 7px; font-size: .95rem; line-height: 1.15; white-space: nowrap; color: var(--sub); }
+.th-chip.th-bare { padding: 11px 12px; }
+.th-nota { position: absolute; left: 7px; top: 3px; font-size: .62rem; color: var(--sub); }
+.th-past .th-chip:last-child { color: var(--text); animation: th-lock .18s ease-out; }
+@keyframes th-lock { from { transform: scale(.92); box-shadow: inset 0 0 0 2px var(--th-accent); } }
+.th-now .th-chip { font-size: 1.4rem; padding: 17px 14px 8px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--th-accent) 55%, transparent); }
+.th-now .th-chip.th-bare { padding: 12px 16px; }
+.th-typed { color: var(--th-accent); }
+
+/* The timeline: pace on top, one tick per move, stage bands underneath. */
+.th-line { position: relative; height: 62px; cursor: ew-resize; touch-action: none; border-radius: 4px; }
+.th-track { position: absolute; inset: 0 5px; }
+.th-pace { position: absolute; left: 0; top: 2px; width: 100%; height: 24px; overflow: visible; }
+.th-pace path { fill: none; stroke: var(--sub); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: .7; }
+.th-pace-label { position: absolute; right: 5px; top: -3px; padding-left: 8px; background: var(--th-bar); font-size: .6rem; letter-spacing: .12em; text-transform: uppercase; color: var(--sub); pointer-events: none; }
+.th-tick { position: absolute; top: 33px; width: 2px; height: 13px; margin-left: -1px; border-radius: 1px; background: var(--sub); opacity: .38; }
+.th-tick.on { opacity: 1; }
+.th-band { position: absolute; bottom: 2px; height: 4px; min-width: 2px; border-radius: 2px; }
+.th-tick.on.s0, .th-band.s0 { background: var(--stage-0); }
+.th-tick.on.s1, .th-band.s1 { background: var(--stage-1); }
+.th-tick.on:is(.s2, .s3, .s4), .th-band:is(.s2, .s3, .s4) { background: var(--stage-2); }
+.th-band.s3 { opacity: .55; } /* Three stage colours, four stages: pll is the lighter half of the last one. */
+.th-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); pointer-events: none; }
+.th-head::before { content: ''; position: absolute; left: -3px; top: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
+
+.th-ctl { display: flex; align-items: center; gap: 4px; }
+.th-hint { flex: 1; min-width: 0; text-align: center; font-size: .68rem; letter-spacing: .1em; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-speeds { display: flex; gap: 2px; margin-left: auto; }
+.th-link { width: 100%; background: var(--bg); border: 0; border-radius: calc(var(--r) - 2px); color: var(--text); font-family: var(--font-words); font-size: 16px; padding: 8px 10px; user-select: text; -webkit-user-select: text; }
+
+/* A link that could not be read. */
+.th-error { display: none; }
+.th-failed .th-frame { grid-template-rows: minmax(0, 1fr); cursor: default; }
+.th-failed :is(.th-view, .th-chips, .th-line, .th-ctl, .th-kicker ~ [data-th="copy"]) { display: none; }
+.th-failed .th-bottom { min-height: 44px; }
+.th-failed .th-error { display: grid; place-items: center; text-align: center; padding: 24px var(--th-r) 24px var(--th-l); overflow-y: auto; }
+.th-error-big { font-size: clamp(1.7rem, 6vw, 3.4rem); font-weight: 300; letter-spacing: -.03em; line-height: 1.05; text-wrap: balance; }
+.th-error-why { max-width: 46ch; margin: 16px auto 22px; color: var(--sub); line-height: 1.5; text-wrap: pretty; user-select: text; -webkit-user-select: text; }
+
+@media (max-width: 640px) {
+  .theatre { --th-l: max(14px, env(safe-area-inset-left, 0px)); --th-r: max(14px, env(safe-area-inset-right, 0px)); --th-chips: 3.3rem; }
+  .th-top { gap: 8px; }
+  .th-long { display: none; }
+  .th-short { display: inline; }
+  .th-top .th-btn kbd, .th-hint, .th-ctl [data-th="restart"] span { display: none; }
+  .th-btn { padding: 6px 8px; min-height: 40px; }
+  .th-chip { font-size: .8rem; padding: 14px 8px 6px; }
+  .th-now .th-chip { font-size: 1.15rem; padding: 16px 11px 7px; }
+  /* No room beside the clock on a phone: the mark sits at the top of the picture instead. */
+  .th-verdict { top: 12px; bottom: auto; left: var(--th-l); max-width: none; font-size: .62rem; letter-spacing: .1em; }
+  .th-line { height: 56px; }
+  .th-tick { top: 30px; height: 11px; }
+}
+@media (max-width: 360px) {
+  .th-top { gap: 6px; }
+  .th-logo { font-size: .98rem; }
+  .th-kicker { letter-spacing: .1em; font-size: .66rem; }
+  .th-btn { padding: 6px; font-size: .74rem; }
+  .th-meta { letter-spacing: .1em; font-size: .64rem; }
+  .th-verdict { font-size: .56rem; letter-spacing: .06em; gap: 6px; }
+}
+/* A phone on its side: the picture needs the height more than the chrome does. */
+@media (max-height: 460px) {
+  .th-top { padding-top: calc(env(safe-area-inset-top, 0px) + 2px); padding-bottom: 2px; }
+  .th-bottom { padding-top: 6px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 4px); gap: 2px; }
+  .th-line { height: 40px; }
+  .th-pace, .th-pace-label { display: none; }
+  .th-tick { top: 10px; }
+  .theatre { --th-chips: 2.9rem; }
+  .th-chips { padding-bottom: 5px; }
+  .th-chip { font-size: .8rem; padding: 13px 8px 5px; }
+  .th-now .th-chip { font-size: 1.05rem; padding: 14px 10px 6px; }
+  .th-code { bottom: 4px; }
+  .th-time { font-size: 2rem; }
+  .th-meta { margin-top: 4px; }
+}
