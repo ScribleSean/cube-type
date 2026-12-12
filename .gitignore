@@ -13,3 +13,6 @@ HANDOFF*
 .worktrees/
 qa-report.md
 qa-report.json
+
+# Generated demo frames and videos
+marketing/out/
