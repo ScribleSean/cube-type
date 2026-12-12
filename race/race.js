@@ -85,6 +85,7 @@
   let peer = null, conn = null, heard = 0, dialAt = 0, beat = 0, hb = 0;
   let opLive = "", opHeard = 0, peerLeft = false; // the opponent's timer state, last heard time, and deliberate leave flag
   let pending = null;                        // guest: my solve not yet confirmed by the host
+  let welcomed = false;                      // guest: host has answered hello on this connection
   let myLive = "ready";
 
   // PeerJS reads data.__peerData without a null check; guard DataConnection message handling against null/corrupt frames.
@@ -155,6 +156,7 @@
     else if (d.t === "rematch") { if (d.game === m.game) hostApply(R.rematch(m, op)); }
     else if (d.t === "name") hostApply(R.rename(m, op, d.name));
     else if (d.t === "live") { opLive = cleanLive(d.live); render(); }
+    else if (d.t === "hello") sendState();
   }
 
   // ---------- guest ----------
@@ -176,7 +178,7 @@
     guardConn(c);
     c.on("open", () => {
       const prev = conn;
-      conn = c; heard = opHeard = Date.now(); peerLeft = false; status("");
+      conn = c; heard = opHeard = Date.now(); peerLeft = false; welcomed = false; status("");
       if (prev && prev !== c) try { prev.close(); } catch {}
       c.send({ t: "hello", uid: me, key: secretFor(code), name: myName() });
       if (pending) c.send(pending);
@@ -202,10 +204,22 @@
     if (d.t !== "state") return;
     const next = R.clean(d.m);
     if (!next || next.players[1] !== me) return;
+    welcomed = true;
+    if (isOlder(next, m)) return;
     m = next; opLive = cleanLive(d.live);
     if (pending && (m.game !== pending.game || m.round !== pending.round || (m.solves[pending.round] || {})[me])) { pending = null; store.del("sbr:pending:" + code); }
     if (asked && (asked.t === "ready" ? m.round !== asked.round || m.ready[me] : m.game !== asked.game || m.rematch[me])) asked = null;
     render();
+  }
+
+  function progressOf(x) {
+    return [x.game, x.round, Object.keys(x.solves[x.round] || {}).length, Object.keys(x.ready || {}).length, Object.keys(x.rematch || {}).length];
+  }
+  function isOlder(next, cur) {
+    if (!cur) return false;
+    const a = progressOf(next), b = progressOf(cur);
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+    return false;
   }
 
   // ---------- both ----------
@@ -224,7 +238,11 @@
     const now = Date.now();
     if (now - beat > 3500 && !document.hidden) resume();
     beat = now;
-    if (conn && conn.open) send({ t: "ping" });
+    if (conn && conn.open) {
+      if (isHost) { if (m) sendState(); else send({ t: "ping" }); }
+      else if (!welcomed) send({ t: "hello", uid: me, key: secretFor(code), name: myName() });
+      else { send({ t: "ping" }); if (pending) send(pending); if (asked) send(asked); }
+    }
     if (conn && now - heard > DROP_MS) dropped();
     if (!isHost && !conn) dial();
     if (peer && peer.disconnected && !peer.destroyed) try { peer.reconnect(); } catch {}
@@ -242,7 +260,7 @@
   function start(c, host) {
     stop();
     shown = { r: 0, g: 0 };
-    code = c; isHost = host; m = null; conn = null; asked = null; opLive = ""; peerLeft = false;
+    code = c; isHost = host; m = null; conn = null; asked = null; opLive = ""; peerLeft = false; welcomed = false;
     pending = host ? null : store.get("sbr:pending:" + c, null);
     if (location.hash.slice(1) !== code) history.replaceState(null, "", "#" + code);
     if (!window.Peer) { status("Couldn't load the race. Check the connection and reload."); return; }
