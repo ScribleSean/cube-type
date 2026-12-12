@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Buggy page</title>
+<style>body { font: 16px system-ui, sans-serif; margin: 16px; }</style>
+</head>
+<body>
+<h1>Buggy page</h1>
+<!-- Uncaught exception on click -->
+<button id="break" type="button">Break</button>
+<!-- Click that does nothing visible -->
+<button id="dead" type="button">Does nothing</button>
+<!-- Control with no accessible name (an icon-only button) -->
+<button id="noname" type="button" onclick="this.dataset.pressed = 'yes'"><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12"/></svg></button>
+<!-- Broken same-page anchor -->
+<p><a id="broken-anchor" href="#missing-section">Jump to a section that does not exist</a></p>
+<!-- Image with no alt text -->
+<p><img id="no-alt" src="pixel.svg" width="16" height="16"></p>
+<!-- Failed request (4xx) -->
+<p><img id="missing-img" src="missing.png" alt="Missing picture" width="16" height="16"></p>
+<!-- Element wider than the viewport, which also causes horizontal overflow -->
+<div id="too-wide" style="width: 2000px; height: 8px; background: #ddd"></div>
+<!-- A same-origin link to crawl and a link to another origin that must not be followed -->
+<p><a id="to-clean" href="clean.html">Clean page</a> · <a id="elsewhere" href="https://example.invalid/">Elsewhere</a></p>
+<script>
+  console.error('fixture console error');
+  console.warn('fixture console warning');
+  fetch('/api/boom').catch(() => {}); // 5xx
+  fetch('/net-error').catch(() => {}); // network error
+  document.getElementById('break').addEventListener('click', () => {
+    throw new Error('fixture uncaught exception');
+  });
+</script>
+</body>
+</html>

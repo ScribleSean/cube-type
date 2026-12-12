@@ -25,6 +25,10 @@ intro, overlays, share cards and word line with stubbed DOM objects.
 `test/browser.test.js` drives a real browser. It is skipped unless `CR_CHROME` points to a Chrome for
 Testing headless shell.
 
+## QA clicker
+
+`npm run qa -- <url>` clicks through a deployed site as a first-time visitor at a phone and a desktop size and writes `qa-report.md` and `qa-report.json`. It needs `CR_CHROME`, like the browser tests. See [qa/README.md](../qa/README.md).
+
 ## Layout
 
 | File | Job |
@@ -49,6 +53,7 @@ Testing headless shell.
 | `src/ui/*.js` | Board, word stream, typed-word echo, HUD, panels, overlays, intro |
 | `src/share/*.js` | Result cards: what a card says, the canvas drawing, and the share panel ([details](share-cards.md)) |
 | `src/game.js` | Modes, typing and flow; the entry point |
+| `qa/` | First-time-user QA clicker for the deployed site (not shipped to players) |
 | `race/` | Standalone 1v1 cube race (`/race/`): same scramble, live WebRTC timer race, first to 3 wins |
 
 The logic modules (`cube`, `picker`, `finesse`, `stats`, `typing`) don't touch the DOM, so they run under Node.

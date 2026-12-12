@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Clean page</title>
+<style>body { font: 16px system-ui, sans-serif; margin: 16px; } #more { margin-top: 1200px; }</style>
+</head>
+<body>
+<h1>Clean page</h1>
+<p><img src="pixel.svg" alt="Grey square" width="16" height="16"></p>
+<p id="count">Clicked 0 times</p>
+<button id="inc" type="button">Count</button>
+<p><a href="#more">Jump to more</a></p>
+<label for="nick">Nickname</label>
+<input id="nick" type="text">
+<details><summary>Details</summary><p>Hidden text.</p></details>
+<p id="more">More text.</p>
+<script>
+  let n = 0;
+  document.getElementById('inc').addEventListener('click', () => {
+    n++;
+    document.getElementById('count').textContent = `Clicked ${n} times`;
+  });
+</script>
+</body>
+</html>
