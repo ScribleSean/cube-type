@@ -221,3 +221,12 @@ body:not([data-view="over"]) [data-v="over"] { display: none; }
 .share-card { display: block; width: 100%; height: auto; border-radius: 0.75rem; }
 .share-card[data-size="tall"] { max-width: 12rem; justify-self: center; }
 .share-status { min-height: 1.4em; font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
+
+.race-intro { text-align: center; margin-bottom: var(--gap); }
+.race-intro img { width: auto; height: clamp(56px, 14dvh, 124px); margin-bottom: var(--gap); }
+.race-intro .title { font-size: 2.25rem; letter-spacing: -.05em; color: var(--text); }
+.race-intro p { font-size: .95rem; color: var(--muted); }
+@media (max-height: 580px) {
+  .race-intro img { display: none; }
+  .view[data-v="start"] { padding-top: var(--gap); }
+}

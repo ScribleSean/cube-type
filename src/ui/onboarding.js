@@ -44,20 +44,25 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
   function welcome() {
     const p = profiles.active();
     return `
+      <img class="ob-cube" src="cube.svg" width="92" height="100" alt="">
       <div class="ob-step">1 / 3</div>
       <h1>cube<span>·</span>type</h1>
       <p class="ob-lead">Solve a Rubik's cube by typing words.</p>
       <ul class="ob-how">
         <li><b>type a word</b> and its layer turns. <code>rush</code> turns R, <code>recoil</code> turns R'.</li>
+      </ul>
+      <details class="ob-tips"><summary>more moves</summary>
+      <ul class="ob-how">
         <li><b>the first letter is the face.</b> r words turn R, u words turn U.</li>
         <li><b>word, then enter</b> is a double turn: <code>rush</code> ⏎ is R2.</li>
         <li><b>swipe</b> the cube or use the <b>arrow keys</b> to rotate it (x, y, z).</li>
         <li>after F2L, your <b>OLL and PLL</b> appear as a line of words. Type it like Monkeytype, with <b>space</b> between words.</li>
-      </ul>
+      </ul></details>
       <label class="ob-name">what should we call you?
         <input id="ob-name" maxlength="20" value="${escapeHtml(p.name)}" autocomplete="off">
       </label>
-      <div class="ob-nav"><button class="ob-primary" data-go="next">next</button></div>`;
+      <div class="ob-nav ob-start"><button data-go="next">next: setup</button>
+        <button class="ob-primary" data-mode="drill">play drill</button></div>`;
   }
 
   function setup() {
@@ -86,7 +91,7 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
 
   function draw() {
     root.querySelector('.sheet').innerHTML = steps[step]() + (profiles.active().onboarded ? '<button class="ob-close" data-go="close">close</button>' : '');
-    const first = root.querySelector('#ob-name, .ob-primary, .ob-mode');
+    const first = root.querySelector('.ob-primary, .ob-mode');
     if (first) setTimeout(() => first.focus(), 0);
   }
 
@@ -108,6 +113,7 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
       return draw();
     }
     if (b.dataset.mode) {
+      if (step === 0) saveName();
       profiles.markOnboarded();
       root.hidden = true;
       onDone(b.dataset.mode);
@@ -116,11 +122,13 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
 
   function close() { root.hidden = true; if (onClose) onClose(); }
 
+  function saveName() {
+    const name = root.querySelector('#ob-name').value;
+    if (name.trim()) profiles.rename(profiles.active().id, name);
+  }
+
   function go(dir) {
-    if (step === 0) {
-      const name = root.querySelector('#ob-name').value;
-      if (name.trim()) profiles.rename(profiles.active().id, name);
-    }
+    if (step === 0) saveName();
     step = Math.max(0, Math.min(steps.length - 1, step + (dir === 'next' ? 1 : -1)));
     draw();
   }

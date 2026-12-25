@@ -266,9 +266,15 @@ footer { flex: none; color: var(--sub); font-size: .7rem; padding: 4px var(--gut
 .plink:hover { color: var(--text); }
 
 .ob { max-width: 620px; }
-.ob h1 { font-size: 2.6rem; margin: 6px 0 4px; letter-spacing: -.02em; }
+.ob h1 { margin: 6px 0 4px; letter-spacing: -.02em; }
 .ob h1 span { color: var(--main); }
 .ob h2 { font-size: 1.4rem; margin: 6px 0 4px; font-weight: 500; text-wrap: balance; }
+.ob-cube { float: right; width: clamp(58px, 18vw, 92px); height: auto; margin: 12px 0 10px 8px; }
+.ob-tips { clear: both; margin-bottom: 16px; }
+.ob-tips summary { cursor: pointer; color: var(--main); padding-block: 10px; }
+.ob-start button { flex: 1; min-height: 46px; }
+.ob-start { flex-wrap: wrap; }
+.ob h1 { font-size: clamp(1.6rem, 8vw, 2.6rem); }
 .ob-step { color: var(--sub); font-size: .75rem; letter-spacing: .12em; }
 .ob-lead { color: var(--sub); margin: 0 0 16px; }
 .ob-how { margin: 0 0 18px; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
