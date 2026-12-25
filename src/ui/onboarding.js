@@ -92,7 +92,8 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
   function draw() {
     root.querySelector('.sheet').innerHTML = steps[step]() + (profiles.active().onboarded ? '<button class="ob-close" data-go="close">close</button>' : '');
     const first = root.querySelector('.ob-primary, .ob-mode');
-    if (first) setTimeout(() => first.focus(), 0);
+    // A replay link takes focus just after startup. Never steal it back on a timer.
+    first?.focus();
   }
 
   root.addEventListener('keydown', (e) => {
