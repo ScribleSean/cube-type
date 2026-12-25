@@ -268,6 +268,7 @@ footer { flex: none; color: var(--sub); font-size: .7rem; padding: 4px var(--gut
 .ob { max-width: 620px; }
 .ob h1 { margin: 6px 0 4px; letter-spacing: -.02em; }
 .ob h1 span { color: var(--main); }
+.ob h1:focus { outline: none; }
 .ob h2 { font-size: 1.4rem; margin: 6px 0 4px; font-weight: 500; text-wrap: balance; }
 .ob-cube { float: right; width: clamp(58px, 18vw, 92px); height: auto; margin: 12px 0 10px 8px; }
 .ob-tips { clear: both; margin-bottom: 16px; }

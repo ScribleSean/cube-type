@@ -46,7 +46,7 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
     return `
       <img class="ob-cube" src="cube.svg" width="92" height="100" alt="">
       <div class="ob-step">1 / 3</div>
-      <h1>cube<span>·</span>type</h1>
+      <h1 tabindex="-1">cube<span>·</span>type</h1>
       <p class="ob-lead">Solve a Rubik's cube by typing words.</p>
       <ul class="ob-how">
         <li><b>type a word</b> and its layer turns. <code>rush</code> turns R, <code>recoil</code> turns R'.</li>
@@ -91,7 +91,8 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
 
   function draw() {
     root.querySelector('.sheet').innerHTML = steps[step]() + (profiles.active().onboarded ? '<button class="ob-close" data-go="close">close</button>' : '');
-    const first = root.querySelector('.ob-primary, .ob-mode');
+    // The first step starts at its heading, so Tab reaches the tips, the name and both buttons in order.
+    const first = root.querySelector(step === 0 ? '.ob h1' : '.ob-primary, .ob-mode');
     // A replay link takes focus just after startup. Never steal it back on a timer.
     first?.focus();
   }
@@ -101,6 +102,8 @@ export function createOnboarding({ root, profiles, onDone, onSetting, onClose })
     // A replay can be left; the first run has to pick a mode.
     if (e.key === 'Escape' && profiles.active().onboarded) return close();
     if (e.key === 'Enter' && e.target.id === 'ob-name') { e.preventDefault(); go('next'); }
+    // Enter does what the main button says until focus moves somewhere else.
+    if (e.key === 'Enter' && e.target.tagName === 'H1') { e.preventDefault(); root.querySelector('.ob-primary').click(); }
   });
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
